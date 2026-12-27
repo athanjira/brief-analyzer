@@ -15,6 +15,14 @@ export const letterSchema = z.object({
 
 export type Letter = z.infer<typeof letterSchema>;
 
+export const rawLetterSchema = letterSchema.extend({
+    letterDate: z.string().trim().nullable(),
+    deadline: z.string().trim().nullable(),
+    amount: z.string().trim().nullable(),
+});
+
+export type LetterInput = z.infer<typeof rawLetterSchema>;
+
 export const letterResultSchema = z.discriminatedUnion("status", [
     z.object({
         data: letterSchema,
