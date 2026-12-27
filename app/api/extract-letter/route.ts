@@ -1,0 +1,119 @@
+import { apiError } from "@/lib/api-error";
+import { extractLetter } from "@/lib/gemini";
+import { logRequest } from "@/lib/logger";
+import { checkDailyLimit, checkIpLimit } from "@/lib/rate-limit";
+import { APICallError, RetryError } from "ai";
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+
+const method = "POST";
+const path = "/api/extract-letter";
+const MAX_LENGTH = 20_000;
+
+const bodySchema = z.object(
+    {
+        letterText: z
+            .string({ error: "letterText must be a string" })
+            .trim()
+            .min(1, "The letter is empty")
+            .max(MAX_LENGTH, `The letter is longer than ${MAX_LENGTH} characters`),
+    },
+    { error: "Request body must be a JSON object" },
+);
+
+function isGeminiRateLimit(error: unknown) {
+    const cause = RetryError.isInstance(error) ? error.lastError : error;
+    return APICallError.isInstance(cause) && cause.statusCode === 429;
+}
+
+export async function POST(request: NextRequest) {
+    const start = Date.now();
+
+    try {
+        const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
+        const ipLimit = await checkIpLimit(ip);
+
+        if (!ipLimit.allowed) {
+            logRequest({
+                method,
+                path,
+                status: 429,
+                durationMs: Date.now() - start,
+                errorCode: "RATE_LIMITED",
+                errorMessage: "IP limit",
+            });
+            return apiError(429, "RATE_LIMITED", "Too many requests", undefined, {
+                "Retry-After": String(ipLimit.retryAfterSeconds),
+            });
+        }
+
+        let body: unknown;
+        try {
+            body = await request.json();
+        } catch {
+            logRequest({
+                method,
+                path,
+                status: 400,
+                durationMs: Date.now() - start,
+                errorCode: "BAD_REQUEST",
+            });
+            return apiError(400, "BAD_REQUEST", "Request body must be valid JSON");
+        }
+
+        const parsed = bodySchema.safeParse(body);
+        if (!parsed.success) {
+            logRequest({
+                method,
+                path,
+                status: 400,
+                durationMs: Date.now() - start,
+                errorCode: "VALIDATION_ERROR",
+            });
+            return apiError(400, "VALIDATION_ERROR", parsed.error.issues[0].message);
+        }
+
+        // checked last, so rejected requests don't use up the daily total
+        const dailyLimit = await checkDailyLimit();
+
+        if (!dailyLimit.allowed) {
+            logRequest({
+                method,
+                path,
+                status: 429,
+                durationMs: Date.now() - start,
+                errorCode: "RATE_LIMITED",
+                errorMessage: "Daily limit",
+            });
+            return apiError(
+                429,
+                "RATE_LIMITED",
+                "The daily limit has been reached, try again tomorrow",
+                undefined,
+                { "Retry-After": String(dailyLimit.retryAfterSeconds) },
+            );
+        }
+
+        const result = await extractLetter(parsed.data.letterText);
+        logRequest({ method, path, status: 200, durationMs: Date.now() - start });
+        return NextResponse.json(result, { status: 200 });
+    } catch (error) {
+        const limited = isGeminiRateLimit(error);
+        const status = limited ? 429 : 500;
+        const code = limited ? "RATE_LIMITED" : "INTERNAL_ERROR";
+
+        logRequest({
+            method,
+            path,
+            status,
+            durationMs: Date.now() - start,
+            errorCode: code,
+            errorMessage: error instanceof Error ? error.message : String(error),
+        });
+        return apiError(
+            status,
+            code,
+            limited ? "The service is busy, try again later" : "Extraction failed",
+        );
+    }
+}
