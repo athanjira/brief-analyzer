@@ -1,165 +1,120 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NoObjectGeneratedError, NoOutputGeneratedError } from "ai";
+import {
+  generateText,
+  NoObjectGeneratedError,
+  NoOutputGeneratedError,
+} from "ai";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { extractLetter } from "./gemini";
-import { LETTER_EXTRACTION_PROMPT } from "./prompt";
-import { rawLetterSchema, type LetterInput } from "./schema";
 
 vi.mock("server-only", () => ({}));
+vi.mock("ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("ai")>()),
+  generateText: vi.fn(),
+}));
 
-const { generateText, googleModel, createGoogleGenerativeAI } = vi.hoisted(() => {
-    const googleModel = vi.fn();
-    const createGoogleGenerativeAI = vi.fn(() => googleModel);
-    return { generateText: vi.fn(), googleModel, createGoogleGenerativeAI };
-});
+const mock = vi.mocked(generateText);
 
-vi.mock("ai", async (importOriginal) => {
-    const actual = await importOriginal<typeof import("ai")>();
-    return {
-        ...actual,
-        generateText,
-        Output: { object: (options: unknown) => options },
-    };
-});
-
-vi.mock("@ai-sdk/google", () => ({ createGoogleGenerativeAI }));
-
-const validRaw: LetterInput = {
-    sender: "ACME GmbH",
-    senderAddress: "Musterstraße 1",
-    senderPhone: null,
-    senderEmail: null,
-    letterDate: "31. Januar 2027",
-    deadline: "3.1.2027",
-    amount: "1.250,50 €",
-    referenceNumber: "RE-2027-001",
-    summary: "Please pay.",
-    actionRequired: "Transfer the amount.",
+const output = {
+  sender: "A GmbH",
+  senderAddress: null,
+  senderPhone: null,
+  senderEmail: null,
+  letterDate: null,
+  deadline: "bald",
+  amount: null,
+  referenceNumber: null,
+  summary: "Bill",
+  actionRequired: null,
 };
 
-const expectedLetter = {
-    sender: "ACME GmbH",
-    senderAddress: "Musterstraße 1",
-    senderPhone: null,
-    senderEmail: null,
-    letterDate: "2027-01-31",
-    deadline: "2027-01-03",
-    amount: 1250.5,
-    referenceNumber: "RE-2027-001",
-    summary: "Please pay.",
-    actionRequired: "Transfer the amount.",
-};
+const reply = (value: object) => ({ output: value }) as never;
+const invalid = () =>
+  new NoObjectGeneratedError({ text: "nope" } as never);
+const noOutput = () =>
+  ({
+    get output(): never {
+      throw new NoOutputGeneratedError();
+    },
+  }) as never;
+const messagesOf = (call: number) => mock.mock.calls[call][0].messages!;
 
 describe("extractLetter", () => {
-    beforeEach(() => {
-        generateText.mockReset();
-        googleModel.mockReset();
-        googleModel.mockReturnValue("mock-model");
-        createGoogleGenerativeAI.mockClear();
-        vi.stubEnv("GEMINI_API_KEY", "test-key");
-    });
+  beforeEach(() => {
+    vi.stubEnv("GEMINI_API_KEY", "test");
+    mock.mockReset();
+  });
 
-    afterEach(() => {
-        vi.unstubAllEnvs();
-    });
+  it("throws without an API key, before calling Gemini", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "");
+    await expect(extractLetter("x")).rejects.toThrow(
+      "GEMINI_API_KEY is not set",
+    );
+    expect(mock).not.toHaveBeenCalled();
+  });
 
-    it("throws when GEMINI_API_KEY is not set", async () => {
-        vi.stubEnv("GEMINI_API_KEY", "");
+  it("does not retry when there is no output", async () => {
+    mock.mockResolvedValue(noOutput());
+    const result = await extractLetter("x");
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ status: "need_review", data: null });
+  });
 
-        await expect(extractLetter("letter text")).rejects.toThrow(
-            "GEMINI_API_KEY is not set",
-        );
-        expect(generateText).not.toHaveBeenCalled();
-    });
+  it("keeps the earlier result if a retry has no output", async () => {
+    mock
+      .mockResolvedValueOnce(reply(output))
+      .mockResolvedValueOnce(noOutput());
+    const result = await extractLetter("x");
+    expect(mock).toHaveBeenCalledTimes(2);
+    expect(result.data?.sender).toBe("A GmbH");
+  });
 
-    it("returns the normalized letter and sends the redacted prompt", async () => {
-        generateText.mockResolvedValue({ output: validRaw });
+  it("redacts the letter before sending it", async () => {
+    mock.mockResolvedValue(reply({ ...output, deadline: null }));
+    await extractLetter("IBAN DE89 3704 0044 0532 0130 00");
+    expect(messagesOf(0)[0].content).toBe("<letter>\nIBAN [IBAN]\n</letter>");
+  });
 
-        const result = await extractLetter("Pay to DE89 3704 0044 0532 0130 00.");
+  it("tries three times on invalid output", async () => {
+    mock.mockRejectedValue(invalid());
+    const result = await extractLetter("x");
+    expect(mock).toHaveBeenCalledTimes(3);
+    expect(result).toMatchObject({ status: "need_review", data: null });
+  });
 
-        expect(result).toEqual({ status: "success", data: expectedLetter, reasons: null });
-        expect(createGoogleGenerativeAI).toHaveBeenCalledWith({ apiKey: "test-key" });
-        expect(googleModel).toHaveBeenCalledWith("gemini-3.5-flash-lite");
-        expect(generateText).toHaveBeenCalledTimes(1);
+  it("sends the problems back", async () => {
+    mock.mockResolvedValue(reply(output));
+    await extractLetter("x");
+    expect(messagesOf(1)[2].content).toContain('deadline: "bald" was rejected');
+    expect(messagesOf(1)[2].content).not.toContain("null");
+  });
 
-        const options = generateText.mock.calls[0][0];
-        expect(options.model).toBe("mock-model");
-        expect(options.instructions).toBe(LETTER_EXTRACTION_PROMPT);
-        expect(options.prompt).toBe("<letter>\nPay to [IBAN].\n</letter>");
-        expect((options.output as { schema: unknown }).schema).toBe(rawLetterSchema);
-    });
+  it("keeps need_review if a rejected value is dropped", async () => {
+    mock
+      .mockResolvedValueOnce(reply(output))
+      .mockResolvedValueOnce(reply({ ...output, deadline: null }));
+    const result = await extractLetter("x");
+    expect(mock).toHaveBeenCalledTimes(2);
+    expect(result.status).toBe("need_review");
+  });
 
-    it("returns need_review with partial data when a nullable field is invalid", async () => {
-        generateText.mockResolvedValue({ output: { ...validRaw, deadline: "not a date" } });
+  it("succeeds if a retry fixes the value", async () => {
+    mock
+      .mockResolvedValueOnce(reply(output))
+      .mockResolvedValueOnce(reply({ ...output, deadline: "31.01.2027" }));
+    const result = await extractLetter("x");
+    expect(result.status).toBe("success");
+  });
 
-        const result = await extractLetter("letter text");
+  it("returns the earlier result if a retry throws", async () => {
+    mock
+      .mockResolvedValueOnce(reply(output))
+      .mockRejectedValueOnce(new Error("boom"));
+    const result = await extractLetter("x");
+    expect(result.data?.sender).toBe("A GmbH");
+  });
 
-        expect(result.status).toBe("need_review");
-        if (result.status !== "need_review") throw new Error("expected need_review");
-        expect(result.data).toEqual({ ...expectedLetter, deadline: null });
-        expect(result.reasons).toHaveLength(1);
-        expect(result.reasons[0]).toMatch(/^deadline:/);
-        expect(result.reasons[0]).toContain("not a date");
-    });
-
-    it("returns need_review with null data when a required field is invalid", async () => {
-        generateText.mockResolvedValue({ output: { ...validRaw, sender: "" } });
-
-        const result = await extractLetter("letter text");
-
-        expect(result.status).toBe("need_review");
-        if (result.status !== "need_review") throw new Error("expected need_review");
-        expect(result.data).toBeNull();
-        expect(result.reasons).toHaveLength(1);
-        expect(result.reasons[0]).toMatch(/^sender:/);
-    });
-
-    it("returns need_review when the model produces no valid output", async () => {
-        generateText.mockRejectedValue(new NoOutputGeneratedError({}));
-
-        const result = await extractLetter("letter text");
-
-        expect(result).toEqual({
-            status: "need_review",
-            data: null,
-            reasons: ["The model did not return a valid letter"],
-        });
-    });
-
-    it("returns need_review when the model produces no object", async () => {
-        generateText.mockRejectedValue(
-            new NoObjectGeneratedError({
-                message: "no object",
-                text: "",
-                response: {
-                    id: "response-id",
-                    modelId: "gemini-3.5-flash-lite",
-                    timestamp: new Date(),
-                    headers: {},
-                },
-                usage: {
-                    inputTokens: 0,
-                    inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
-                    outputTokens: 0,
-                    outputTokenDetails: { textTokens: 0, reasoningTokens: 0 },
-                    totalTokens: 0,
-                },
-                finishReason: "stop",
-            }),
-        );
-
-        const result = await extractLetter("letter text");
-
-        expect(result).toEqual({
-            status: "need_review",
-            data: null,
-            reasons: ["The model did not return a valid letter"],
-        });
-    });
-
-    it("rethrows unexpected errors", async () => {
-        const error = new Error("rate limited");
-        generateText.mockRejectedValue(error);
-
-        await expect(extractLetter("letter text")).rejects.toBe(error);
-    });
+  it("throws if the first attempt throws", async () => {
+    mock.mockRejectedValue(new Error("boom"));
+    await expect(extractLetter("x")).rejects.toThrow("boom");
+  });
 });

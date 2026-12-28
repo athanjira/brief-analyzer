@@ -73,7 +73,6 @@ export async function POST(request: NextRequest) {
             return apiError(400, "VALIDATION_ERROR", parsed.error.issues[0].message);
         }
 
-        // checked last, so rejected requests don't use up the daily total
         const dailyLimit = await checkDailyLimit();
 
         if (!dailyLimit.allowed) {

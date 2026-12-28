@@ -1,15 +1,27 @@
+import "server-only";
+
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import {
   generateText,
+  ModelMessage,
   NoObjectGeneratedError,
   NoOutputGeneratedError,
   Output,
 } from "ai";
-import "server-only";
 import { normalizeLetter } from "./normalize";
 import { LETTER_EXTRACTION_PROMPT } from "./prompt";
 import { redactIbans } from "./redact";
 import { type LetterInput, type LetterResult, letterSchema, rawLetterSchema } from "./schema";
+
+const MAX_ATTEMPTS = 3;
+
+const HINTS: Record<string, string> = {
+  letterDate: "Copy a calendar date exactly as written.",
+  deadline: "Copy a calendar date exactly as written. Never calculate one.",
+  amount: "Copy only the number and currency as written.",
+  sender: "Copy the sender's name from the letter.",
+  summary: "Write one or two sentences.",
+};
 
 function toResult(raw: LetterInput): LetterResult {
   const normalized = normalizeLetter(raw);
@@ -31,6 +43,51 @@ function toResult(raw: LetterInput): LetterResult {
   return { status: "need_review", data: partial.data ?? null, reasons };
 }
 
+function describeProblems(raw: Record<string, unknown>) {
+  const check = letterSchema.safeParse(normalizeLetter(raw));
+
+  return (check.error?.issues ?? [])
+    .map(({ path }) => {
+      const field = String(path[0]);
+      const hint = HINTS[field] ?? "Copy it from the letter.";
+      return `- ${field}: ${JSON.stringify(raw[field])} was rejected. ${hint}`;
+    })
+    .join("\n");
+}
+
+function flagDropped(
+  result: LetterResult,
+  rejected: Map<string, string>,
+): LetterResult {
+  if (!result.data) return result;
+
+  const data: Record<string, unknown> = result.data;
+  const reasons = [...(result.reasons ?? [])];
+
+  for (const [field, reason] of rejected) {
+    const reported = reasons.some((r) => r.startsWith(`${field}:`));
+    if (data[field] === null && !reported) reasons.push(reason);
+  }
+
+  return reasons.length
+    ? { status: "need_review", data: result.data, reasons }
+    : result;
+}
+
+function isBetter(next: LetterResult, best: LetterResult | null) {
+  if (!best || next.status === "success") return true;
+
+  // only one of them has data: the one with data wins
+  if (!next.data !== !best.data) return next.data !== null;
+
+  const problems = (r: LetterResult) => r.reasons?.length ?? 0;
+  if (problems(next) !== problems(best)) return problems(next) < problems(best);
+
+  const filled = (r: LetterResult) =>
+    Object.values(r.data ?? {}).filter((value) => value !== null).length;
+  return filled(next) > filled(best);
+}
+
 export async function extractLetter(text: string): Promise<LetterResult> {
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -40,26 +97,71 @@ export async function extractLetter(text: string): Promise<LetterResult> {
 
   const google = createGoogleGenerativeAI({ apiKey });
 
-  try {
-    const { output } = await generateText({
-      model: google("gemini-3.5-flash-lite"),
-      instructions: LETTER_EXTRACTION_PROMPT,
-      prompt: `<letter>\n${redactIbans(text)}\n</letter>`,
-      output: Output.object({ schema: rawLetterSchema }),
-    });
+  const letter: ModelMessage = {
+    role: "user",
+    content: `<letter>\n${redactIbans(text)}\n</letter>`,
+  };
+  let messages: ModelMessage[] = [letter];
+  let best: LetterResult | null = null;
+  const rejected = new Map<string, string>();
 
-    return toResult(output);
-  } catch (error) {
-    if (
-      NoObjectGeneratedError.isInstance(error) ||
-      NoOutputGeneratedError.isInstance(error)
-    ) {
-      return {
-        status: "need_review",
-        data: null,
-        reasons: ["The model did not return a valid letter"],
-      };
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    let reply: string;
+    let problems: string;
+
+    try {
+      const { output } = await generateText({
+        model: google("gemini-3.5-flash-lite"),
+        instructions: LETTER_EXTRACTION_PROMPT,
+        messages,
+        output: Output.object({ schema: rawLetterSchema }),
+      });
+
+      const checked = toResult(output);
+      const result = flagDropped(checked, rejected);
+      if (isBetter(result, best)) best = result;
+      if (checked.status === "success") break;
+
+      for (const reason of checked.reasons) {
+        const field = reason.split(":")[0];
+        if (!rejected.has(field)) rejected.set(field, reason);
+      }
+
+      reply = JSON.stringify(output);
+      problems = describeProblems(output);
+    } catch (error) {
+      // no output to parse at all
+      if (NoOutputGeneratedError.isInstance(error)) break;
+
+      // some other failure, e.g. network, API key or rate limit:
+      // keep an earlier result if there is one, otherwise pass the error on
+      if (!NoObjectGeneratedError.isInstance(error)) {
+        if (!best) throw error;
+        console.warn("Retry failed:", error instanceof Error ? error.message : error);
+        break;
+      }
+
+      const cause = error.cause instanceof Error ? error.cause.message : error.message;
+      reply = error.text || "{}";
+      problems = cause;
     }
-    throw error;
+
+    // only the latest attempt is sent back, so the request doesn't keep growing
+    messages = [
+      letter,
+      { role: "assistant", content: reply },
+      {
+        role: "user",
+        content: `Your answer had these problems:\n${problems}\n\nReturn the whole object again. Fix only these fields and keep the others. Do not guess.`,
+      },
+    ];
   }
+
+  return (
+    best ?? {
+      status: "need_review",
+      data: null,
+      reasons: ["The model did not return a valid letter"],
+    }
+  );
 }
