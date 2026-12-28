@@ -9,6 +9,7 @@ import { z } from "zod";
 const method = "POST";
 const path = "/api/extract-letter";
 const MAX_LENGTH = 20_000;
+const TIMEOUT_MS = 30_000;
 
 const bodySchema = z.object(
     {
@@ -28,6 +29,7 @@ function isGeminiRateLimit(error: unknown) {
 
 export async function POST(request: NextRequest) {
     const start = Date.now();
+    const timeout = AbortSignal.timeout(TIMEOUT_MS);
 
     try {
         const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
@@ -93,10 +95,30 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const result = await extractLetter(parsed.data.letterText);
+        const result = await extractLetter(
+            parsed.data.letterText,
+            AbortSignal.any([request.signal, timeout]),
+        );
         logRequest({ method, path, status: 200, durationMs: Date.now() - start });
         return NextResponse.json(result, { status: 200 });
     } catch (error) {
+        if (request.signal.aborted) {
+            logRequest({ method, path, status: 499, durationMs: Date.now() - start });
+            return new NextResponse(null, { status: 499 });
+        }
+
+        if (timeout.aborted) {
+            logRequest({
+                method,
+                path,
+                status: 504,
+                durationMs: Date.now() - start,
+                errorCode: "SERVICE_UNAVAILABLE",
+                errorMessage: "Timeout",
+            });
+            return apiError(504, "SERVICE_UNAVAILABLE", "The extraction took too long, try again");
+        }
+
         const limited = isGeminiRateLimit(error);
         const status = limited ? 429 : 500;
         const code = limited ? "RATE_LIMITED" : "INTERNAL_ERROR";

@@ -8,7 +8,7 @@ type RequestLog = {
 };
 
 export function logRequest(entry: RequestLog) {
-  const level = entry.status >= 500 ? "error" : entry.status >= 400 ? "warn" : "info";
+  const level = entry.status >= 500 ? "error" : entry.status >= 400 && entry.status !== 499 ? "warn" : "info";
   const line = JSON.stringify({
     ts: new Date().toISOString(),
     level,

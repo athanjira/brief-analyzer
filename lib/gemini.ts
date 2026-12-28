@@ -18,13 +18,14 @@ import {
   type LetterResult,
   type OriginalValues,
   type ReviewReason,
+  letterFieldSchema,
   letterSchema,
   rawLetterSchema,
 } from "./schema";
 
 const MAX_ATTEMPTS = 3;
 
-const HINTS: Record<string, string> = {
+const HINTS: Partial<Record<LetterField, string>> = {
   letterDate: "Copy a calendar date exactly as written.",
   deadline: "Copy a calendar date exactly as written. Never calculate one.",
   amount: "Copy only the number and currency as written.",
@@ -32,30 +33,12 @@ const HINTS: Record<string, string> = {
   summary: "Write one or two sentences.",
 };
 
-function toOriginalValues(raw: LetterInput): OriginalValues {
-  return {
-    sender: raw.sender,
-    senderAddress: raw.senderAddress,
-    senderPhone: raw.senderPhone,
-    senderEmail: raw.senderEmail,
-    letterDate: raw.letterDate,
-    deadline: raw.deadline,
-    amount: raw.amount,
-    referenceNumber: raw.referenceNumber,
-  };
-}
+const ORIGINAL_FIELDS = letterFieldSchema.exclude(["summary", "actionRequired"]).options;
 
-function emptyOriginalValues(): OriginalValues {
-  return {
-    sender: null,
-    senderAddress: null,
-    senderPhone: null,
-    senderEmail: null,
-    letterDate: null,
-    deadline: null,
-    amount: null,
-    referenceNumber: null,
-  };
+function toOriginalValues(raw: LetterInput | null): OriginalValues {
+  return Object.fromEntries(
+    ORIGINAL_FIELDS.map((field) => [field, raw?.[field]?.trim() || null]),
+  ) as OriginalValues;
 }
 
 function toResult(raw: LetterInput): LetterResult {
@@ -154,7 +137,10 @@ function isBetter(next: LetterResult, best: LetterResult | null) {
   return filled(next) > filled(best);
 }
 
-export async function extractLetter(text: string): Promise<LetterResult> {
+export async function extractLetter(
+  text: string,
+  signal?: AbortSignal,
+): Promise<LetterResult> {
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey) {
@@ -178,11 +164,13 @@ export async function extractLetter(text: string): Promise<LetterResult> {
     let problems: string;
 
     try {
+      signal?.throwIfAborted();
       const { output } = await generateText({
         model: google("gemini-3.5-flash-lite"),
         instructions: LETTER_EXTRACTION_PROMPT,
         messages,
         output: Output.object({ schema: rawLetterSchema }),
+        abortSignal: signal,
       });
 
       const checked = toResult(output);
@@ -202,6 +190,11 @@ export async function extractLetter(text: string): Promise<LetterResult> {
       reply = JSON.stringify(output);
       problems = describeProblems(output);
     } catch (error) {
+      if (signal?.aborted) {
+        if (signal.reason?.name === "TimeoutError" && best) break;
+        throw signal.reason ?? error;
+      }
+
       // no output to parse at all
       if (NoOutputGeneratedError.isInstance(error)) break;
 
@@ -233,7 +226,7 @@ export async function extractLetter(text: string): Promise<LetterResult> {
     return {
       status: "need_review",
       data: null,
-      originalValues: emptyOriginalValues(),
+      originalValues: toOriginalValues(null),
       reasons: [
         {
           field: null,

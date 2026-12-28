@@ -55,6 +55,36 @@ describe("extractLetter", () => {
     expect(mock).not.toHaveBeenCalled();
   });
 
+  it("passes the abort signal to Gemini", async () => {
+    const controller = new AbortController();
+    mock.mockResolvedValue(reply({ ...output, deadline: null }));
+    await extractLetter(LETTER, controller.signal);
+    expect(mock.mock.calls[0][0].abortSignal).toBe(controller.signal);
+  });
+
+  it("does not call Gemini when already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      extractLetter(LETTER, controller.signal),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("does not retry or return an earlier result after being aborted", async () => {
+    const controller = new AbortController();
+    mock.mockResolvedValueOnce(reply(output));
+    mock.mockImplementationOnce(async () => {
+      controller.abort();
+      throw new DOMException("The operation was aborted", "AbortError");
+    });
+
+    await expect(
+      extractLetter(LETTER, controller.signal),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(mock).toHaveBeenCalledTimes(2);
+  });
+
   it("does not retry when there is no output", async () => {
     mock.mockResolvedValue(noOutput());
     const result = await extractLetter(LETTER);
