@@ -8,6 +8,7 @@ import {
   NoOutputGeneratedError,
   Output,
 } from "ai";
+import { findUngrounded } from "./grounding";
 import { normalizeLetter } from "./normalize";
 import { LETTER_EXTRACTION_PROMPT } from "./prompt";
 import { redactIbans } from "./redact";
@@ -43,12 +44,34 @@ function toResult(raw: LetterInput): LetterResult {
   return { status: "need_review", data: partial.data ?? null, reasons };
 }
 
-function describeProblems(raw: Record<string, unknown>) {
+/** Adds a reason for every value that isn't written in the letter. */
+function checkGrounding(
+  result: LetterResult,
+  raw: LetterInput,
+  letterText: string,
+): LetterResult {
+  const reasons = result.reasons ?? [];
+  const missing = findUngrounded(raw, letterText)
+    .filter((field) => !reasons.some((r) => r.startsWith(`${field}:`)))
+    .map(
+      (field) =>
+        `${field}: not found in the letter (got ${JSON.stringify(raw[field])})`,
+    );
+  if (missing.length === 0) return result;
+
+  return {
+    status: "need_review",
+    data: result.data,
+    reasons: [...reasons, ...missing],
+  };
+}
+
+function describeProblems(raw: LetterInput) {
   const check = letterSchema.safeParse(normalizeLetter(raw));
 
   return (check.error?.issues ?? [])
     .map(({ path }) => {
-      const field = String(path[0]);
+      const field = String(path[0]) as keyof LetterInput;
       const hint = HINTS[field] ?? "Copy it from the letter.";
       return `- ${field}: ${JSON.stringify(raw[field])} was rejected. ${hint}`;
     })
@@ -74,6 +97,7 @@ function flagDropped(
     : result;
 }
 
+/** Prefers success, then having data, fewer problems and more filled fields. */
 function isBetter(next: LetterResult, best: LetterResult | null) {
   if (!best || next.status === "success") return true;
 
@@ -97,12 +121,14 @@ export async function extractLetter(text: string): Promise<LetterResult> {
 
   const google = createGoogleGenerativeAI({ apiKey });
 
+  const redacted = redactIbans(text);
   const letter: ModelMessage = {
     role: "user",
-    content: `<letter>\n${redactIbans(text)}\n</letter>`,
+    content: `<letter>\n${redacted}\n</letter>`,
   };
   let messages: ModelMessage[] = [letter];
   let best: LetterResult | null = null;
+  let bestRaw: LetterInput | null = null;
   const rejected = new Map<string, string>();
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -119,7 +145,10 @@ export async function extractLetter(text: string): Promise<LetterResult> {
 
       const checked = toResult(output);
       const result = flagDropped(checked, rejected);
-      if (isBetter(result, best)) best = result;
+      if (isBetter(result, best)) {
+        best = result;
+        bestRaw = output;
+      }
       if (checked.status === "success") break;
 
       for (const reason of checked.reasons) {
@@ -157,11 +186,13 @@ export async function extractLetter(text: string): Promise<LetterResult> {
     ];
   }
 
-  return (
-    best ?? {
+  if (!best || !bestRaw) {
+    return {
       status: "need_review",
       data: null,
       reasons: ["The model did not return a valid letter"],
-    }
-  );
+    };
+  }
+
+  return checkGrounding(best, bestRaw, redacted);
 }

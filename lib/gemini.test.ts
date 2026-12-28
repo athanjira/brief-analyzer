@@ -27,6 +27,9 @@ const output = {
   actionRequired: null,
 };
 
+// contains every value the mocked replies use
+const LETTER = "A GmbH\nBitte zahlen Sie bald, spätestens bis 31.01.2027.";
+
 const reply = (value: object) => ({ output: value }) as never;
 const invalid = () =>
   new NoObjectGeneratedError({ text: "nope" } as never);
@@ -46,7 +49,7 @@ describe("extractLetter", () => {
 
   it("throws without an API key, before calling Gemini", async () => {
     vi.stubEnv("GEMINI_API_KEY", "");
-    await expect(extractLetter("x")).rejects.toThrow(
+    await expect(extractLetter(LETTER)).rejects.toThrow(
       "GEMINI_API_KEY is not set",
     );
     expect(mock).not.toHaveBeenCalled();
@@ -54,7 +57,7 @@ describe("extractLetter", () => {
 
   it("does not retry when there is no output", async () => {
     mock.mockResolvedValue(noOutput());
-    const result = await extractLetter("x");
+    const result = await extractLetter(LETTER);
     expect(mock).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ status: "need_review", data: null });
   });
@@ -63,7 +66,7 @@ describe("extractLetter", () => {
     mock
       .mockResolvedValueOnce(reply(output))
       .mockResolvedValueOnce(noOutput());
-    const result = await extractLetter("x");
+    const result = await extractLetter(LETTER);
     expect(mock).toHaveBeenCalledTimes(2);
     expect(result.data?.sender).toBe("A GmbH");
   });
@@ -76,14 +79,14 @@ describe("extractLetter", () => {
 
   it("tries three times on invalid output", async () => {
     mock.mockRejectedValue(invalid());
-    const result = await extractLetter("x");
+    const result = await extractLetter(LETTER);
     expect(mock).toHaveBeenCalledTimes(3);
     expect(result).toMatchObject({ status: "need_review", data: null });
   });
 
   it("sends the problems back", async () => {
     mock.mockResolvedValue(reply(output));
-    await extractLetter("x");
+    await extractLetter(LETTER);
     expect(messagesOf(1)[2].content).toContain('deadline: "bald" was rejected');
     expect(messagesOf(1)[2].content).not.toContain("null");
   });
@@ -92,7 +95,7 @@ describe("extractLetter", () => {
     mock
       .mockResolvedValueOnce(reply(output))
       .mockResolvedValueOnce(reply({ ...output, deadline: null }));
-    const result = await extractLetter("x");
+    const result = await extractLetter(LETTER);
     expect(mock).toHaveBeenCalledTimes(2);
     expect(result.status).toBe("need_review");
   });
@@ -101,7 +104,7 @@ describe("extractLetter", () => {
     mock
       .mockResolvedValueOnce(reply(output))
       .mockResolvedValueOnce(reply({ ...output, deadline: "31.01.2027" }));
-    const result = await extractLetter("x");
+    const result = await extractLetter(LETTER);
     expect(result.status).toBe("success");
   });
 
@@ -109,12 +112,31 @@ describe("extractLetter", () => {
     mock
       .mockResolvedValueOnce(reply(output))
       .mockRejectedValueOnce(new Error("boom"));
-    const result = await extractLetter("x");
+    const result = await extractLetter(LETTER);
     expect(result.data?.sender).toBe("A GmbH");
   });
 
   it("throws if the first attempt throws", async () => {
     mock.mockRejectedValue(new Error("boom"));
-    await expect(extractLetter("x")).rejects.toThrow("boom");
+    await expect(extractLetter(LETTER)).rejects.toThrow("boom");
+  });
+
+  it("flags a value that is not in the letter, without retrying", async () => {
+    mock.mockResolvedValue(reply({ ...output, deadline: "28.02.2027" }));
+    const result = await extractLetter(LETTER);
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      status: "need_review",
+      data: { deadline: "2027-02-28" },
+      reasons: ['deadline: not found in the letter (got "28.02.2027")'],
+    });
+  });
+
+  it("gives one reason for a value that is invalid and not in the letter", async () => {
+    mock.mockResolvedValue(reply({ ...output, deadline: "irgendwann" }));
+    const result = await extractLetter(LETTER);
+    expect(result.reasons).toEqual([
+      'deadline: Invalid ISO date (got "irgendwann")',
+    ]);
   });
 });
