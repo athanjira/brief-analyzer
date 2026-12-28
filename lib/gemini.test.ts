@@ -97,7 +97,14 @@ describe("extractLetter", () => {
       .mockResolvedValueOnce(reply({ ...output, deadline: null }));
     const result = await extractLetter(LETTER);
     expect(mock).toHaveBeenCalledTimes(2);
-    expect(result.status).toBe("need_review");
+    expect(result).toMatchObject({
+      status: "need_review",
+      data: { deadline: null },
+      originalValues: { deadline: "bald" },
+      reasons: [
+        { field: "deadline", message: 'Invalid ISO date (got "bald")' },
+      ],
+    });
   });
 
   it("succeeds if a retry fixes the value", async () => {
@@ -128,15 +135,51 @@ describe("extractLetter", () => {
     expect(result).toMatchObject({
       status: "need_review",
       data: { deadline: "2027-02-28" },
-      reasons: ['deadline: not found in the letter (got "28.02.2027")'],
+      originalValues: { deadline: "28.02.2027" },
+      reasons: [
+        {
+          field: "deadline",
+          message: 'Not found in the letter (got "28.02.2027")',
+        },
+      ],
     });
   });
 
   it("gives one reason for a value that is invalid and not in the letter", async () => {
     mock.mockResolvedValue(reply({ ...output, deadline: "irgendwann" }));
     const result = await extractLetter(LETTER);
-    expect(result.reasons).toEqual([
-      'deadline: Invalid ISO date (got "irgendwann")',
-    ]);
+    expect(result).toMatchObject({
+      data: { deadline: null },
+      originalValues: { deadline: "irgendwann" },
+      reasons: [
+        {
+          field: "deadline",
+          message: 'Invalid ISO date (got "irgendwann")',
+        },
+      ],
+    });
+  });
+
+  it("returns the original wording next to the normalized value", async () => {
+    mock.mockResolvedValue(
+      reply({ ...output, deadline: "31. Januar 2027", summary: "Bill" }),
+    );
+    const result = await extractLetter("A GmbH\nFrist: 31. Januar 2027.");
+    expect(result).toMatchObject({
+      status: "success",
+      data: { deadline: "2027-01-31" },
+      originalValues: { deadline: "31. Januar 2027" },
+      reasons: [],
+    });
+  });
+
+  it("attributes a failure with no data to no specific field", async () => {
+    mock.mockResolvedValue(noOutput());
+    const result = await extractLetter(LETTER);
+    expect(result).toMatchObject({
+      status: "need_review",
+      data: null,
+      reasons: [{ field: null, message: expect.any(String) }],
+    });
   });
 });

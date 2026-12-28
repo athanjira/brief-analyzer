@@ -12,7 +12,15 @@ import { findUngrounded } from "./grounding";
 import { normalizeLetter } from "./normalize";
 import { LETTER_EXTRACTION_PROMPT } from "./prompt";
 import { redactIbans } from "./redact";
-import { type LetterInput, type LetterResult, letterSchema, rawLetterSchema } from "./schema";
+import {
+  type LetterField,
+  type LetterInput,
+  type LetterResult,
+  type OriginalValues,
+  type ReviewReason,
+  letterSchema,
+  rawLetterSchema,
+} from "./schema";
 
 const MAX_ATTEMPTS = 3;
 
@@ -24,24 +32,59 @@ const HINTS: Record<string, string> = {
   summary: "Write one or two sentences.",
 };
 
+function toOriginalValues(raw: LetterInput): OriginalValues {
+  return {
+    sender: raw.sender,
+    senderAddress: raw.senderAddress,
+    senderPhone: raw.senderPhone,
+    senderEmail: raw.senderEmail,
+    letterDate: raw.letterDate,
+    deadline: raw.deadline,
+    amount: raw.amount,
+    referenceNumber: raw.referenceNumber,
+  };
+}
+
+function emptyOriginalValues(): OriginalValues {
+  return {
+    sender: null,
+    senderAddress: null,
+    senderPhone: null,
+    senderEmail: null,
+    letterDate: null,
+    deadline: null,
+    amount: null,
+    referenceNumber: null,
+  };
+}
+
 function toResult(raw: LetterInput): LetterResult {
   const normalized = normalizeLetter(raw);
   const result = letterSchema.safeParse(normalized);
+  const originalValues = toOriginalValues(raw);
 
   if (result.success) {
-    return { status: "success", data: result.data, reasons: null };
+    return { status: "success", data: result.data, originalValues, reasons: [] };
   }
 
   const fields: Record<string, unknown> = { ...normalized };
-  const reasons = result.error.issues.map((issue) => {
-    const field = String(issue.path[0]);
-    const reason = `${field}: ${issue.message} (got ${JSON.stringify(fields[field])})`;
+  const reasons: ReviewReason[] = result.error.issues.map((issue) => {
+    const field = String(issue.path[0]) as LetterField;
+    const reason = {
+      field,
+      message: `${issue.message} (got ${JSON.stringify(fields[field])})`,
+    };
     fields[field] = null;
     return reason;
   });
 
   const partial = letterSchema.safeParse(fields);
-  return { status: "need_review", data: partial.data ?? null, reasons };
+  return {
+    status: "need_review",
+    data: partial.data ?? null,
+    originalValues,
+    reasons,
+  };
 }
 
 /** Adds a reason for every value that isn't written in the letter. */
@@ -50,19 +93,18 @@ function checkGrounding(
   raw: LetterInput,
   letterText: string,
 ): LetterResult {
-  const reasons = result.reasons ?? [];
-  const missing = findUngrounded(raw, letterText)
-    .filter((field) => !reasons.some((r) => r.startsWith(`${field}:`)))
-    .map(
-      (field) =>
-        `${field}: not found in the letter (got ${JSON.stringify(raw[field])})`,
-    );
+  const missing: ReviewReason[] = findUngrounded(raw, letterText)
+    .filter((field) => !result.reasons.some((r) => r.field === field))
+    .map((field) => ({
+      field,
+      message: `Not found in the letter (got ${JSON.stringify(raw[field])})`,
+    }));
   if (missing.length === 0) return result;
 
   return {
+    ...result,
     status: "need_review",
-    data: result.data,
-    reasons: [...reasons, ...missing],
+    reasons: [...result.reasons, ...missing],
   };
 }
 
@@ -80,20 +122,20 @@ function describeProblems(raw: LetterInput) {
 
 function flagDropped(
   result: LetterResult,
-  rejected: Map<string, string>,
+  rejected: Map<LetterField, ReviewReason>,
 ): LetterResult {
   if (!result.data) return result;
 
   const data: Record<string, unknown> = result.data;
-  const reasons = [...(result.reasons ?? [])];
+  const reasons = [...result.reasons];
 
   for (const [field, reason] of rejected) {
-    const reported = reasons.some((r) => r.startsWith(`${field}:`));
+    const reported = reasons.some((r) => r.field === field);
     if (data[field] === null && !reported) reasons.push(reason);
   }
 
   return reasons.length
-    ? { status: "need_review", data: result.data, reasons }
+    ? { ...result, status: "need_review", reasons }
     : result;
 }
 
@@ -104,7 +146,7 @@ function isBetter(next: LetterResult, best: LetterResult | null) {
   // only one of them has data: the one with data wins
   if (!next.data !== !best.data) return next.data !== null;
 
-  const problems = (r: LetterResult) => r.reasons?.length ?? 0;
+  const problems = (r: LetterResult) => r.reasons.length;
   if (problems(next) !== problems(best)) return problems(next) < problems(best);
 
   const filled = (r: LetterResult) =>
@@ -129,7 +171,7 @@ export async function extractLetter(text: string): Promise<LetterResult> {
   let messages: ModelMessage[] = [letter];
   let best: LetterResult | null = null;
   let bestRaw: LetterInput | null = null;
-  const rejected = new Map<string, string>();
+  const rejected = new Map<LetterField, ReviewReason>();
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     let reply: string;
@@ -152,8 +194,9 @@ export async function extractLetter(text: string): Promise<LetterResult> {
       if (checked.status === "success") break;
 
       for (const reason of checked.reasons) {
-        const field = reason.split(":")[0];
-        if (!rejected.has(field)) rejected.set(field, reason);
+        if (reason.field && !rejected.has(reason.field)) {
+          rejected.set(reason.field, reason);
+        }
       }
 
       reply = JSON.stringify(output);
@@ -190,7 +233,13 @@ export async function extractLetter(text: string): Promise<LetterResult> {
     return {
       status: "need_review",
       data: null,
-      reasons: ["The model did not return a valid letter"],
+      originalValues: emptyOriginalValues(),
+      reasons: [
+        {
+          field: null,
+          message: "The model did not return a valid letter.",
+        },
+      ],
     };
   }
 
