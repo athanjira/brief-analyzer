@@ -13,7 +13,6 @@ import { normalizeLetter } from "./normalize";
 import { LETTER_EXTRACTION_PROMPT } from "./prompt";
 import { redactIbans } from "./redact";
 import {
-  type GroundedField,
   type LetterField,
   type LetterInput,
   type LetterResult,
@@ -99,15 +98,11 @@ function toResult(raw: LetterInput): LetterResult {
   };
 }
 
-/** Marks fields whose source is missing or not written in the letter. */
-function checkUnverified(result: LetterResult, letterText: string): LetterResult {
+/** Marks fields whose value or source is not backed by the letter. */
+function checkUnverified(result: LetterResult, raw: LetterInput, letterText: string): LetterResult {
   if (!result.data) return result;
 
-  const missing = findUnverified(result.sources, letterText);
-  const unverified: GroundedField[] = missing.filter((field) => {
-    const value = result.data![field];
-    return value !== null && value !== undefined && value !== "";
-  });
+  const unverified = findUnverified(raw, result.data, letterText);
 
   if (unverified.length === 0) return { ...result, unverified: [] };
 
@@ -266,7 +261,7 @@ export async function extractLetter(
     };
   }
 
-  return checkUnverified(best, redacted);
+  return checkUnverified(best, bestRaw, redacted);
 }
 
 function emptySources(): Sources {

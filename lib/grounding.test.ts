@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findUnverified } from "./grounding";
-import type { Sources } from "./schema";
+import type { Letter, LetterInput } from "./schema";
 
 const letter = `Stadtwerke Musterstadt
 GmbH
@@ -9,8 +9,21 @@ Hauptstraße 1
 info@stadtwerke.de.
 Betrag: 1.250,50 € bis 11.1.2027, Nr. RE-2027-001`;
 
-const base: Sources = {
-    sender: null,
+const rawBase: LetterInput = {
+    sender: { value: "", source: "" },
+    senderAddress: { value: "", source: "" },
+    senderPhone: { value: "", source: "" },
+    senderEmail: { value: "", source: "" },
+    letterDate: { value: "", source: "" },
+    deadline: { value: "", source: "" },
+    amount: { value: "", source: "" },
+    referenceNumber: { value: "", source: "" },
+    summary: { value: "not checked", source: null },
+    actionRequired: { value: null, source: null },
+};
+
+const dataBase: Letter = {
+    sender: "",
     senderAddress: null,
     senderPhone: null,
     senderEmail: null,
@@ -18,47 +31,116 @@ const base: Sources = {
     deadline: null,
     amount: null,
     referenceNumber: null,
-    summary: null,
+    summary: "not checked",
     actionRequired: null,
 };
 
 describe("findUnverified", () => {
-    it("does not flag a source that appears in the letter", () => {
-        const result = findUnverified(
-            { ...base, sender: "Stadtwerke Musterstadt GmbH" },
-            letter,
-        );
-        expect(result).not.toContain("sender");
+    it("accepts values and sources that are written in the letter", () => {
+        const raw: LetterInput = {
+            ...rawBase,
+            sender: { value: "Stadtwerke Musterstadt GmbH", source: "Stadtwerke Musterstadt GmbH" },
+            senderAddress: {
+                value: "Hauptstraße 1, 12345 Musterstadt",
+                source: "Hauptstraße 1\n12345 Musterstadt",
+            },
+            senderEmail: { value: "info@stadtwerke.de", source: "info@stadtwerke.de" },
+            deadline: { value: "11.1.2027", source: "11.1.2027" },
+            amount: { value: "1.250,50 €", source: "1.250,50 €" },
+            referenceNumber: { value: "RE-2027-001", source: "RE-2027-001" },
+        };
+        const data: Letter = {
+            ...dataBase,
+            sender: "Stadtwerke Musterstadt GmbH",
+            senderAddress: "Hauptstraße 1, 12345 Musterstadt",
+            senderEmail: "info@stadtwerke.de",
+            deadline: "2027-01-11",
+            amount: 1250.5,
+            referenceNumber: "RE-2027-001",
+        };
+
+        expect(findUnverified(raw, data, letter)).toEqual([]);
+    });
+
+    it("flags a value that is not in the letter, even when the source is", () => {
+        // regression: the model hallucinated 999,00 € but copied a valid source
+        const raw: LetterInput = {
+            ...rawBase,
+            amount: { value: "999,00 €", source: "1.250,50 €" },
+        };
+        const data: Letter = { ...dataBase, amount: 999 };
+
+        expect(findUnverified(raw, data, letter)).toContain("amount");
     });
 
     it("flags a field whose source is missing", () => {
-        const result = findUnverified({ ...base, deadline: "11.1.2027" }, letter);
-        expect(result).toContain("sender");
+        const raw: LetterInput = {
+            ...rawBase,
+            amount: { value: "1.250,50 €", source: "" },
+        };
+        const data: Letter = { ...dataBase, amount: 1250.5 };
+
+        expect(findUnverified(raw, data, letter)).toContain("amount");
     });
 
     it("flags a source that is not written in the letter", () => {
-        const result = findUnverified({ ...base, amount: "999,99 €" }, letter);
-        expect(result).toContain("amount");
+        const raw: LetterInput = {
+            ...rawBase,
+            amount: { value: "1.250,50 €", source: "2.000,00 €" },
+        };
+        const data: Letter = { ...dataBase, amount: 1250.5 };
+
+        expect(findUnverified(raw, data, letter)).toContain("amount");
     });
 
-    it("flags a source that is only part of a longer token", () => {
-        const result = findUnverified({ ...base, referenceNumber: "RE-2027-00" }, letter);
+    it("flags a value that is only part of a longer token", () => {
+        const raw: LetterInput = {
+            ...rawBase,
+            deadline: { value: "1.1.2027", source: "11.1.2027" },
+            referenceNumber: { value: "RE-2027-00", source: "RE-2027-001" },
+        };
+        const data: Letter = {
+            ...dataBase,
+            deadline: "2027-01-01",
+            referenceNumber: "RE-2027-00",
+        };
+
+        const result = findUnverified(raw, data, letter);
+        expect(result).toContain("deadline");
         expect(result).toContain("referenceNumber");
     });
 
-    it("ignores case", () => {
-        const result = findUnverified(
-            { ...base, sender: "stadtwerke musterstadt gmbh" },
-            letter.toUpperCase(),
-        );
-        expect(result).not.toContain("sender");
+    it("flags an amount that is only part of a larger amount", () => {
+        const raw: LetterInput = {
+            ...rawBase,
+            amount: { value: "250,50 €", source: "1.250,50 €" },
+        };
+        const data: Letter = { ...dataBase, amount: 250.5 };
+
+        expect(findUnverified(raw, data, letter)).toContain("amount");
     });
 
-    it("matches a source split across lines", () => {
-        const result = findUnverified(
-            { ...base, sender: "Stadtwerke Musterstadt GmbH" },
-            letter,
-        );
-        expect(result).not.toContain("sender");
+    it("ignores case", () => {
+        const raw: LetterInput = {
+            ...rawBase,
+            sender: { value: "stadtwerke musterstadt gmbh", source: "stadtwerke musterstadt gmbh" },
+        };
+        const data: Letter = { ...dataBase, sender: "stadtwerke musterstadt gmbh" };
+
+        expect(findUnverified(raw, data, letter.toUpperCase())).toEqual([]);
+    });
+
+    it("flags an address made of commas", () => {
+        const raw: LetterInput = {
+            ...rawBase,
+            senderAddress: { value: ", ,", source: ", ," },
+        };
+        const data: Letter = { ...dataBase, senderAddress: ", ," };
+
+        expect(findUnverified(raw, data, letter)).toContain("senderAddress");
+    });
+
+    it("skips fields with no value", () => {
+        expect(findUnverified(rawBase, dataBase, letter)).toEqual([]);
     });
 });
