@@ -14,17 +14,22 @@ vi.mock("ai", async (importOriginal) => ({
 
 const mock = vi.mocked(generateText);
 
+const field = (value: string | null, source: string | null = value) => ({
+  value,
+  source,
+});
+
 const output = {
-  sender: "A GmbH",
-  senderAddress: null,
-  senderPhone: null,
-  senderEmail: null,
-  letterDate: null,
-  deadline: "bald",
-  amount: null,
-  referenceNumber: null,
-  summary: "Bill",
-  actionRequired: null,
+  sender: field("A GmbH"),
+  senderAddress: field(null),
+  senderPhone: field(null),
+  senderEmail: field(null),
+  letterDate: field(null),
+  deadline: field("bald"),
+  amount: field(null),
+  referenceNumber: field(null),
+  summary: field("Bill", null),
+  actionRequired: field(null),
 };
 
 // contains every value the mocked replies use
@@ -57,7 +62,7 @@ describe("extractLetter", () => {
 
   it("passes the abort signal to Gemini", async () => {
     const controller = new AbortController();
-    mock.mockResolvedValue(reply({ ...output, deadline: null }));
+    mock.mockResolvedValue(reply({ ...output, deadline: field(null) }));
     await extractLetter(LETTER, controller.signal);
     expect(mock.mock.calls[0][0].abortSignal).toBe(controller.signal);
   });
@@ -102,7 +107,7 @@ describe("extractLetter", () => {
   });
 
   it("redacts the letter before sending it", async () => {
-    mock.mockResolvedValue(reply({ ...output, deadline: null }));
+    mock.mockResolvedValue(reply({ ...output, deadline: field(null) }));
     await extractLetter("IBAN DE89 3704 0044 0532 0130 00");
     expect(messagesOf(0)[0].content).toBe("<letter>\nIBAN [IBAN]\n</letter>");
   });
@@ -124,7 +129,7 @@ describe("extractLetter", () => {
   it("keeps need_review if a rejected value is dropped", async () => {
     mock
       .mockResolvedValueOnce(reply(output))
-      .mockResolvedValueOnce(reply({ ...output, deadline: null }));
+      .mockResolvedValueOnce(reply({ ...output, deadline: field(null) }));
     const result = await extractLetter(LETTER);
     expect(mock).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({
@@ -140,7 +145,7 @@ describe("extractLetter", () => {
   it("succeeds if a retry fixes the value", async () => {
     mock
       .mockResolvedValueOnce(reply(output))
-      .mockResolvedValueOnce(reply({ ...output, deadline: "31.01.2027" }));
+      .mockResolvedValueOnce(reply({ ...output, deadline: field("31.01.2027") }));
     const result = await extractLetter(LETTER);
     expect(result.status).toBe("success");
   });
@@ -158,25 +163,20 @@ describe("extractLetter", () => {
     await expect(extractLetter(LETTER)).rejects.toThrow("boom");
   });
 
-  it("flags a value that is not in the letter, without retrying", async () => {
-    mock.mockResolvedValue(reply({ ...output, deadline: "28.02.2027" }));
+  it("flags a source that is not in the letter, without retrying", async () => {
+    mock.mockResolvedValue(reply({ ...output, deadline: field("28.02.2027") }));
     const result = await extractLetter(LETTER);
     expect(mock).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       status: "need_review",
       data: { deadline: "2027-02-28" },
       originalValues: { deadline: "28.02.2027" },
-      reasons: [
-        {
-          field: "deadline",
-          message: 'Not found in the letter (got "28.02.2027")',
-        },
-      ],
+      unverified: ["deadline"],
     });
   });
 
   it("gives one reason for a value that is invalid and not in the letter", async () => {
-    mock.mockResolvedValue(reply({ ...output, deadline: "irgendwann" }));
+    mock.mockResolvedValue(reply({ ...output, deadline: field("irgendwann") }));
     const result = await extractLetter(LETTER);
     expect(result).toMatchObject({
       data: { deadline: null },
@@ -192,7 +192,7 @@ describe("extractLetter", () => {
 
   it("returns the original wording next to the normalized value", async () => {
     mock.mockResolvedValue(
-      reply({ ...output, deadline: "31. Januar 2027", summary: "Bill" }),
+      reply({ ...output, deadline: field("31. Januar 2027"), summary: field("Bill", null) }),
     );
     const result = await extractLetter("A GmbH\nFrist: 31. Januar 2027.");
     expect(result).toMatchObject({

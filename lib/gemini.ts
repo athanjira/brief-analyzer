@@ -8,16 +8,19 @@ import {
   NoOutputGeneratedError,
   Output,
 } from "ai";
-import { findUngrounded } from "./grounding";
+import { findUnverified } from "./grounding";
 import { normalizeLetter } from "./normalize";
 import { LETTER_EXTRACTION_PROMPT } from "./prompt";
 import { redactIbans } from "./redact";
 import {
+  type GroundedField,
   type LetterField,
   type LetterInput,
   type LetterResult,
   type OriginalValues,
   type ReviewReason,
+  type Sources,
+  GROUNDED_FIELDS,
   letterFieldSchema,
   letterSchema,
   rawLetterSchema,
@@ -33,21 +36,45 @@ const HINTS: Partial<Record<LetterField, string>> = {
   summary: "Write one or two sentences.",
 };
 
-const ORIGINAL_FIELDS = letterFieldSchema.exclude(["summary", "actionRequired"]).options;
+const ALL_FIELDS = letterFieldSchema.options;
 
-function toOriginalValues(raw: LetterInput | null): OriginalValues {
+function splitRaw(raw: LetterInput): { values: Record<string, unknown>; sources: Sources } {
+  const values: Record<string, unknown> = {};
+  const sources: Record<string, string | null> = {};
+
+  for (const field of ALL_FIELDS) {
+    const entry = raw[field];
+    values[field] = entry?.value ?? null;
+    sources[field] = entry?.source?.trim() || null;
+  }
+
+  return { values, sources: sources as Sources };
+}
+
+function toOriginalValues(values: Record<string, unknown> | null): OriginalValues {
   return Object.fromEntries(
-    ORIGINAL_FIELDS.map((field) => [field, raw?.[field]?.trim() || null]),
+    GROUNDED_FIELDS.map((field) => [
+      field,
+      (typeof values?.[field] === "string" ? values[field] : "")?.trim() || null,
+    ]),
   ) as OriginalValues;
 }
 
 function toResult(raw: LetterInput): LetterResult {
-  const normalized = normalizeLetter(raw);
+  const { values, sources } = splitRaw(raw);
+  const normalized = normalizeLetter(values);
   const result = letterSchema.safeParse(normalized);
-  const originalValues = toOriginalValues(raw);
+  const originalValues = toOriginalValues(values);
 
   if (result.success) {
-    return { status: "success", data: result.data, originalValues, reasons: [] };
+    return {
+      status: "success",
+      data: result.data,
+      sources,
+      originalValues,
+      reasons: [],
+      unverified: [],
+    };
   }
 
   const fields: Record<string, unknown> = { ...normalized };
@@ -65,40 +92,41 @@ function toResult(raw: LetterInput): LetterResult {
   return {
     status: "need_review",
     data: partial.data ?? null,
+    sources,
     originalValues,
     reasons,
+    unverified: [],
   };
 }
 
-/** Adds a reason for every value that isn't written in the letter. */
-function checkGrounding(
-  result: LetterResult,
-  raw: LetterInput,
-  letterText: string,
-): LetterResult {
-  const missing: ReviewReason[] = findUngrounded(raw, letterText)
-    .filter((field) => !result.reasons.some((r) => r.field === field))
-    .map((field) => ({
-      field,
-      message: `Not found in the letter (got ${JSON.stringify(raw[field])})`,
-    }));
-  if (missing.length === 0) return result;
+/** Marks fields whose source is missing or not written in the letter. */
+function checkUnverified(result: LetterResult, letterText: string): LetterResult {
+  if (!result.data) return result;
+
+  const missing = findUnverified(result.sources, letterText);
+  const unverified: GroundedField[] = missing.filter((field) => {
+    const value = result.data![field];
+    return value !== null && value !== undefined && value !== "";
+  });
+
+  if (unverified.length === 0) return { ...result, unverified: [] };
 
   return {
     ...result,
     status: "need_review",
-    reasons: [...result.reasons, ...missing],
+    unverified: unverified as LetterField[],
   };
 }
 
 function describeProblems(raw: LetterInput) {
-  const check = letterSchema.safeParse(normalizeLetter(raw));
+  const { values } = splitRaw(raw);
+  const check = letterSchema.safeParse(normalizeLetter(values));
 
   return (check.error?.issues ?? [])
     .map(({ path }) => {
       const field = String(path[0]) as keyof LetterInput;
       const hint = HINTS[field] ?? "Copy it from the letter.";
-      return `- ${field}: ${JSON.stringify(raw[field])} was rejected. ${hint}`;
+      return `- ${field}: ${JSON.stringify(values[field])} was rejected. ${hint}`;
     })
     .join("\n");
 }
@@ -226,6 +254,7 @@ export async function extractLetter(
     return {
       status: "need_review",
       data: null,
+      sources: emptySources(),
       originalValues: toOriginalValues(null),
       reasons: [
         {
@@ -233,8 +262,13 @@ export async function extractLetter(
           message: "The model did not return a valid letter.",
         },
       ],
+      unverified: [],
     };
   }
 
-  return checkGrounding(best, bestRaw, redacted);
+  return checkUnverified(best, redacted);
+}
+
+function emptySources(): Sources {
+  return Object.fromEntries(ALL_FIELDS.map((field) => [field, null])) as Sources;
 }
