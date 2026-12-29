@@ -1,8 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
+  --background: #f8fafc;
   --foreground: #171717;
+
+  --cur-arrow: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'><path d='M2 2H4V4H6V6H8V8H10V10H12V12H14V14H16V16H18V18H12V20H14V24H16V28H12V24H10V20H8V22H6V24H2Z' fill='%23FFFDF7' stroke='%230F1F38' stroke-width='2'/></svg>") 2 2, auto;
+
+  --cur-hand: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'><path d='M10 2H14V12H16V10H20V12H22V14H26V24H24V30H10V26H8V22H6V20H4V16H8V18H10Z' fill='%23FFFDF7' stroke='%230F1F38' stroke-width='2'/></svg>") 12 2, pointer;
+
+  --cur-text: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'><path d='M10 4H14V6H18V4H22V8H18V24H22V28H18V26H14V28H10V24H14V8H10Z' fill='%230F1F38' stroke='%23FFFDF7' stroke-width='2'/></svg>") 16 16, text;
+
+    --cur-no: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'><path d='M2 2H4V4H6V6H8V8H10V10H12V12H14V14H16V16H18V18H12V20H14V24H16V28H12V24H10V20H8V22H6V24H2Z' fill='%23C5CDD8' stroke='%236B7788' stroke-width='2'/></svg>") 2 2, default;
+
 }
 
 @theme inline {
@@ -10,17 +19,108 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-silkscreen: var(--font-silkscreen);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html,
+body {
+  cursor: var(--cur-arrow);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+button,
+a,
+mark {
+  cursor: var(--cur-hand);
+}
+
+textarea,
+input {
+  cursor: var(--cur-text);
+}
+
+button:disabled,
+.px-shadow:disabled {
+  cursor: var(--cur-no);
+}
+
+.font-heading {
+  font-family: var(--font-silkscreen), var(--font-geist-sans), sans-serif;
+}
+
+.px-border {
+  border: 0;
+  border-radius: 0;
+  box-shadow: 0 -3px 0 var(--c, #0F1F38), 0 3px 0 var(--c, #0F1F38),
+    -3px 0 0 var(--c, #0F1F38), 3px 0 0 var(--c, #0F1F38);
+}
+
+.px-shadow {
+  border: 0;
+  border-radius: 0;
+  box-shadow: 0 -3px 0 #0F1F38, 0 3px 0 #0F1F38, -3px 0 0 #0F1F38, 3px 0 0 #0F1F38,
+    6px 6px 0 #9DB0C6, 9px 6px 0 #9DB0C6, 6px 9px 0 #9DB0C6;
+}
+
+.px-shadow:active {
+  transform: translate(4px, 4px);
+  box-shadow: 0 -3px 0 var(--c, #0F1F38), 0 3px 0 var(--c, #0F1F38),
+    -3px 0 0 var(--c, #0F1F38), 3px 0 0 var(--c, #0F1F38);
+}
+
+.px-shadow:disabled {
+  transform: none;
+  box-shadow:
+    0 -3px 0 #0F1F38, 0 3px 0 #0F1F38,
+    -3px 0 0 #0F1F38, 3px 0 0 #0F1F38;
+}
+
+:focus-visible {
+  outline: 3px solid #1F4E8C;
+  outline-offset: 5px;
+}
+
+mark:focus-visible {
+  outline: none;
+}
+
+textarea.px-border:focus,
+textarea.px-border:focus-visible {
+  outline: none;
+  background: #fff;
+  box-shadow:
+    0 -3px 0 #1F4E8C, 0 3px 0 #1F4E8C,
+    -3px 0 0 #1F4E8C, 3px 0 0 #1F4E8C,
+    6px 6px 0 #9DB0C6, 9px 6px 0 #9DB0C6, 6px 9px 0 #9DB0C6;
+}
+
+@media (forced-colors: active) {
+  textarea.px-border:focus {
+    outline: 3px solid;
+  }
+}
+
+.px-error {
+  --c: #A9480A;
+}
+
+.px-error-btn {
+  border: 0;
+  border-radius: 0;
+  box-shadow:
+    0 -3px 0 #0F1F38, 0 3px 0 #0F1F38,
+    -3px 0 0 #0F1F38, 3px 0 0 #0F1F38,
+    6px 6px 0 #E3B58F, 9px 6px 0 #E3B58F, 6px 9px 0 #E3B58F;
+}
+
+.px-error-btn:active {
+  transform: translate(4px, 4px);
+  box-shadow:
+    0 -3px 0 #0F1F38, 0 3px 0 #0F1F38,
+    -3px 0 0 #0F1F38, 3px 0 0 #0F1F38;
 }

@@ -1,69 +1,212 @@
-import Image from "next/image";
+"use client";
+
+import { useState, useRef } from "react";
+import PixelEnvelope from "@/components/pixel-envelope";
+import { InputLetterForm } from "@/components/input-letter-form";
+import { LetterResultComponent } from "@/components/letter-result";
+import { ErrorDisplay } from "@/components/error-display";
+import type { LetterResult, Letter } from "@/lib/schema";
+
+type RequestState =
+    | { status: "ready" }
+    | { status: "processing" }
+    | { status: "done"; result: LetterResult }
+    | { status: "error"; statusCode?: number; message: string; retryAfterSeconds?: number };
 
 export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    const [requestState, setRequestState] = useState<RequestState>({ status: "ready" });
+    const [letterText, setLetterText] = useState("");
+    const abortRef = useRef<AbortController | null>(null);
+
+    const handleSubmitLetter = async (text: string) => {
+        setLetterText(text);
+        setRequestState({ status: "processing" });
+
+        const controller = new AbortController();
+        abortRef.current = controller;
+
+        try {
+            const response = await fetch("/api/extract-letter", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ letterText: text }),
+                signal: controller.signal,
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                const retryAfterHeader = response.headers.get("Retry-After") || data.error?.details?.retryAfter;
+                setRequestState({
+                    status: "error",
+                    statusCode: response.status,
+                    message: data.error?.message || "An unexpected error occurred",
+                    retryAfterSeconds: retryAfterHeader ? Number(retryAfterHeader) : undefined,
+                });
+                return;
+            }
+
+            setRequestState({
+                status: "done",
+                result: data as LetterResult,
+            });
+        } catch (err: unknown) {
+            if (err instanceof Error && err.name === "AbortError") {
+                setRequestState({ status: "ready" });
+                return;
+            }
+            setRequestState({
+                status: "error",
+                statusCode: 500,
+                message: err instanceof Error ? err.message : "Failed to connect to the server",
+            });
+        } finally {
+            abortRef.current = null;
+        }
+    };
+
+    const handleStop = () => {
+        if (abortRef.current) {
+            abortRef.current.abort();
+            abortRef.current = null;
+        }
+        setRequestState({ status: "ready" });
+    };
+
+    const handleStartAgain = () => {
+        if (abortRef.current) {
+            abortRef.current.abort();
+            abortRef.current = null;
+        }
+        setRequestState({ status: "ready" });
+        setLetterText("");
+    };
+
+    const handleUpdateField = (field: keyof Letter, value: string | number | null) => {
+        if (requestState.status !== "done") return;
+
+        const currentResult = requestState.result;
+        const updatedData = currentResult.data ? { ...currentResult.data, [field]: value } : null;
+        const updatedReasons = currentResult.reasons.filter((r) => r.field !== field);
+        const updatedUnverified = currentResult.unverified.filter((f) => f !== field);
+        const newStatus: "success" | "need_review" =
+            updatedReasons.length === 0 && updatedUnverified.length === 0 ? "success" : "need_review";
+
+        const newResult: LetterResult = {
+            ...currentResult,
+            status: newStatus,
+            data: updatedData,
+            reasons: updatedReasons,
+            unverified: updatedUnverified,
+        } as LetterResult;
+
+        setRequestState({
+            status: "done",
+            result: newResult,
+        });
+    };
+
+    return (
+        <div className="flex min-h-screen flex-col bg-[#DCE5EE] font-sans text-zinc-900">
+            {/* Header */}
+            <header className="px-6 py-5">
+                <div className="mx-auto flex max-w-5xl items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                        <span
+                            className="flex h-9 w-9 items-center justify-center bg-[#1D3557] text-sm font-bold text-white"
+                            style={{
+                                clipPath:
+                                    "polygon(4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px), 0 4px, 4px 4px)",
+                            }}
+                        >
+                            BA
+                        </span>
+                        <div className="leading-tight">
+                            <h1 className="font-heading text-lg font-normal tracking-tight text-[#1D3557]">Brief Analyzer</h1>
+                            <p className="text-xs text-zinc-600">Extract & review official letters</p>
+                        </div>
+                    </div>
+                    <span className="hidden sm:inline text-xs font-medium text-zinc-600">
+                        Powered by Gemini
+                    </span>
+                </div>
+            </header>
+
+            <main className="flex-1 px-4 pt-8 pb-5 sm:px-6">
+                <PixelEnvelope>
+                    {/* Hero Section when ready */}
+                    {requestState.status === "ready" && (
+                        <div className="flex flex-col items-center text-center gap-2 mb-8">
+                            <h2 className="font-heading text-2xl font-normal tracking-tight sm:text-3xl text-[#1D3557]">
+                                Extract and Verify Letter Details
+                            </h2>
+                            <p className="text-sm text-zinc-600 max-w-md">
+                                Paste any official notice, invoice, or formal letter to automatically extract key details, dates, amounts, and actions.
+                            </p>
+                        </div>
+                    )}
+
+                    {/* Error Display */}
+                    {requestState.status === "error" && (
+                        <ErrorDisplay
+                            error={{
+                                status: requestState.statusCode || 500,
+                                code: "API_ERROR",
+                                message: requestState.message,
+                                retryAfter: requestState.retryAfterSeconds ? String(requestState.retryAfterSeconds) : undefined,
+                            }}
+                            onRetry={() => {
+                                if (letterText) handleSubmitLetter(letterText);
+                            }}
+                            onDismiss={() => setRequestState({ status: "ready" })}
+                        />
+                    )}
+
+                    {/* Processing State with Stop Button */}
+                    {requestState.status === "processing" && (
+                        <div className="flex flex-col items-center justify-center gap-4 py-16">
+                            <div className="flex items-center gap-3">
+                                <span className="h-6 w-6 animate-spin rounded-full border-2 border-[#1D3557] border-t-transparent" />
+                                <span className="text-base font-medium text-zinc-700">
+                                    Extracting and analyzing letter...
+                                </span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleStop}
+                                className="px-shadow bg-[#FFFDF7] px-4 py-2 text-xs font-medium text-[#0F1F38] transition-colors hover:bg-[#DCE5EE]"
+                            >
+                                Stop
+                            </button>
+                        </div>
+                    )}
+
+                    {/* Ready State */}
+                    {requestState.status === "ready" && (
+                        <InputLetterForm
+                            onSubmit={handleSubmitLetter}
+                            isLoading={false}
+                            initialValue={letterText}
+                        />
+                    )}
+
+                    {/* Done State */}
+                    {requestState.status === "done" && (
+                        <LetterResultComponent
+                            result={requestState.result}
+                            originalLetterText={letterText}
+                            onStartAgain={handleStartAgain}
+                            onUpdateField={handleUpdateField}
+                        />
+                    )}
+                </PixelEnvelope>
+            </main>
+
+            <footer className="px-6 py-5 text-center text-xs text-zinc-600">
+                Brief Analyzer &copy; 2026 — Extract, verify, and act on your correspondence with confidence.
+            </footer>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
-  );
+    );
 }
