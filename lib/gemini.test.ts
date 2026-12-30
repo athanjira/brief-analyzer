@@ -203,6 +203,45 @@ describe("extractLetter", () => {
     });
   });
 
+  it("keeps the other fields and flags a missing sender without retrying", async () => {
+    mock.mockResolvedValue(reply({ ...output, sender: field(null), deadline: field(null) }));
+    const result = await extractLetter(LETTER);
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      status: "need_review",
+      data: { sender: null, summary: "Bill" },
+      originalValues: { sender: null },
+      reasons: [{ field: "sender" }],
+      unverified: [],
+    });
+  });
+
+  it("treats an empty sender like a missing one", async () => {
+    mock.mockResolvedValue(reply({ ...output, sender: field(""), deadline: field(null) }));
+    const result = await extractLetter(LETTER);
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      status: "need_review",
+      data: { sender: null, summary: "Bill" },
+      reasons: [{ field: "sender" }],
+    });
+  });
+
+  it("does not ask Gemini to fix a missing sender when retrying other fields", async () => {
+    mock
+      .mockResolvedValueOnce(reply({ ...output, sender: field(null), deadline: field("bald") }))
+      .mockResolvedValueOnce(reply({ ...output, sender: field(null), deadline: field("31.01.2027") }));
+    const result = await extractLetter(LETTER);
+    expect(mock).toHaveBeenCalledTimes(2);
+    expect(messagesOf(1)[2].content).toContain("deadline");
+    expect(messagesOf(1)[2].content).not.toContain("sender");
+    expect(result).toMatchObject({
+      status: "need_review",
+      data: { sender: null, deadline: "2027-01-31" },
+      reasons: [{ field: "sender" }],
+    });
+  });
+
   it("attributes a failure with no data to no specific field", async () => {
     mock.mockResolvedValue(noOutput());
     const result = await extractLetter(LETTER);

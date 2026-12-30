@@ -26,7 +26,7 @@ const FIELD_LABELS: Record<LetterField, string> = {
 };
 
 const EMPTY_LETTER: Letter = {
-    sender: "",
+    sender: null,
     senderAddress: null,
     senderPhone: null,
     senderEmail: null,

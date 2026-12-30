@@ -17,7 +17,7 @@ Return one JSON object. Every field is an object of the shape \`{ "value": ..., 
 
 | Key | value | source |
 | --- | --- | --- |
-| \`sender\` | string | exact sender name as written |
+| \`sender\` | string or null | exact sender name as written |
 | \`senderAddress\` | string or null | exact address as written |
 | \`senderPhone\` | string or null | exact phone as written |
 | \`senderEmail\` | string or null | exact email as written |
@@ -38,7 +38,7 @@ All fields except \`summary\` and \`actionRequired\` must be copied exactly as w
 
 - Do not confuse the sender with the recipient. The recipient's details usually appear in the address window near the top.
 - Sender details are often in the letterhead or footer.
-- If no sender can be identified, return \`""\`.
+- If no sender can be identified, return \`null\`.
 
 ## Dates
 

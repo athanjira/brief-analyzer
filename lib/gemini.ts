@@ -113,11 +113,12 @@ function checkUnverified(result: LetterResult, raw: LetterInput, letterText: str
   };
 }
 
-function describeProblems(raw: LetterInput) {
+function describeProblems(raw: LetterInput, skip: LetterField[] = []) {
   const { values } = splitRaw(raw);
   const check = letterSchema.safeParse(normalizeLetter(values));
 
   return (check.error?.issues ?? [])
+    .filter(({ path }) => !skip.includes(String(path[0]) as LetterField))
     .map(({ path }) => {
       const field = String(path[0]) as keyof LetterInput;
       const hint = HINTS[field] ?? "Copy it from the letter.";
@@ -210,8 +211,10 @@ export async function extractLetter(
         }
       }
 
+      if (checked.reasons.every((reason) => reason.field === "sender")) break;
+
       reply = JSON.stringify(output);
-      problems = describeProblems(output);
+      problems = describeProblems(output, ["sender"]);
     } catch (error) {
       if (signal?.aborted) {
         if (signal.reason?.name === "TimeoutError" && best) break;

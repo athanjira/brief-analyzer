@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const letterSchema = z.object({
-    sender: z.string().trim().min(1),
+    sender: z.string().trim().min(1, "No sender found in the letter").nullable(),
     senderAddress: z.string().trim().min(1).nullable(),
     senderPhone: z.string().trim().min(1).nullable(),
     senderEmail: z.string().trim().min(1).nullable(),
@@ -54,7 +54,6 @@ const requiredRaw = sourced(z.string().trim().min(1));
 const optionalRaw = sourced(z.string().trim().nullable());
 
 export const rawLetterSchema = objectOfFields(optionalRaw).extend({
-    sender: requiredRaw,
     summary: requiredRaw,
 });
 
