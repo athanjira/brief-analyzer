@@ -13,6 +13,24 @@ interface ErrorDisplayProps {
     onDismiss?: () => void;
 }
 
+function formatRetryAfter(retryAfter: string): { text: string; exact: boolean } | null {
+    const seconds = Number(retryAfter);
+    if (!Number.isFinite(seconds) || seconds <= 0) return null;
+
+    if (seconds < 60) {
+        const value = Math.ceil(seconds);
+        return { text: `${value} ${value === 1 ? "second" : "seconds"}`, exact: true };
+    }
+
+    if (seconds < 3600) {
+        const value = Math.ceil(seconds / 60);
+        return { text: `${value} ${value === 1 ? "minute" : "minutes"}`, exact: false };
+    }
+
+    const hours = Math.ceil((seconds / 3600) * 10) / 10;
+    return { text: `${hours} ${hours === 1 ? "hour" : "hours"}`, exact: false };
+}
+
 export function ErrorDisplay({ error, onRetry, onDismiss }: ErrorDisplayProps) {
     if (!error) return null;
 
@@ -29,8 +47,9 @@ export function ErrorDisplay({ error, onRetry, onDismiss }: ErrorDisplayProps) {
         description = message || "The request could not be understood or is missing required information.";
     } else if (status === 429) {
         title = "Rate Limit Reached";
-        description = retryAfter
-            ? `You have reached the rate limit. You can try again after ${retryAfter} seconds.`
+        const wait = retryAfter ? formatRetryAfter(retryAfter) : null;
+        description = wait
+            ? `You have reached the rate limit. You can try again ${wait.exact ? "in" : "in about"} ${wait.text}.`
             : message || "Too many requests. Please try again later.";
     } else if (status === 503) {
         title = "Service Unavailable";
