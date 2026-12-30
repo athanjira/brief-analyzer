@@ -184,7 +184,7 @@ export async function POST(request: NextRequest) {
             return apiError(
                 503,
                 "SERVICE_UNAVAILABLE",
-                "Couldn't reach the extraction service. Check your connection and try again.",
+                "The extraction service is temporarily unavailable. Please try again later.",
             );
         }
 

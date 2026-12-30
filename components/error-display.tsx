@@ -54,7 +54,7 @@ export function ErrorDisplay({ error, onRetry, onDismiss }: ErrorDisplayProps) {
     } else if (status === 503) {
         title = "Service Unavailable";
         description =
-            message || "The service is unreachable. Check your connection and try again.";
+            message || "The extraction service is temporarily unavailable. Please try again later.";
     } else if (status === 504) {
         title = "Request Timed Out";
         description = message || "The request took too long. Please try again.";
