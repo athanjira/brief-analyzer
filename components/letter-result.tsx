@@ -2,6 +2,7 @@
 
 import { format, isValid, parseISO } from "date-fns";
 import { useRef, useState } from "react";
+import { validateField } from "@/lib/field-validation";
 import type { LetterResult, LetterField, Letter, Sources } from "@/lib/schema";
 import { LetterHighlighter } from "./letter-highlighter";
 
@@ -94,15 +95,21 @@ interface EditableFieldProps {
 
 function EditableField({ field, initialValue, isLongText, onVerify }: EditableFieldProps) {
     const [draft, setDraft] = useState(initialValue);
+    const [error, setError] = useState<string | null>(null);
+
+    const handleDraftChange = (value: string) => {
+        setDraft(value);
+        setError(null);
+    };
 
     const handleVerify = () => {
-        if (draft === "") {
-            onVerify(field, null);
-        } else if (field === "amount") {
-            onVerify(field, Number(draft));
-        } else {
-            onVerify(field, draft);
+        const result = validateField(field, draft);
+        if (!result.ok) {
+            setError(result.message);
+            return;
         }
+        setError(null);
+        onVerify(field, result.value);
     };
 
     return (
@@ -110,17 +117,23 @@ function EditableField({ field, initialValue, isLongText, onVerify }: EditableFi
             {isLongText ? (
                 <textarea
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => handleDraftChange(e.target.value)}
                     rows={field === "summary" ? 4 : 3}
                     className="px-border w-full bg-[#FFFDF7] p-4 text-sm text-[#0F1F38]"
                 />
             ) : (
                 <input
-                    type={field === "amount" ? "number" : "text"}
+                    type="text"
+                    inputMode={field === "amount" ? "decimal" : undefined}
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => handleDraftChange(e.target.value)}
                     className="px-border w-full bg-[#FFFDF7] p-4 text-sm text-[#0F1F38]"
                 />
+            )}
+            {error && (
+                <p role="alert" className="text-xs font-semibold text-[#C8372D]">
+                    {error}
+                </p>
             )}
             <div className="flex justify-end">
                 <button
