@@ -1,36 +1,108 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Brief Analyzer
 
-## Getting Started
+Paste a german letter, invoice, or formal notice and get its key details extracted, checked against the original text, and ready to review.
 
-First, run the development server:
+![Brief Analyzer preview](docs/preview.png)
+
+## Features
+
+- **Structured extraction** — sender, sender address/phone/email, letter date, deadline, amount, reference number, summary, and required action.
+- **Source verification** — every extracted value is checked against the original letter; values without a supporting source are flagged for manual review, and rejected values can be edited inline.
+- **Review workflow** — verified, "check manually", and "needs review" states with reasons for each flagged field.
+- **Privacy-conscious input** — IBANs are redacted before the letter text is sent to the model.
+- **Clear error handling** — distinct messages for offline/connection problems, timeouts, rate limits (with human-readable wait times), and server errors.
+- **Rate limiting** — per-IP and global daily limits backed by Upstash Redis.
+- **Dev mock mode** — paste text containing `[MOCK]` in development to render a representative result without calling Gemini.
+
+## Tech stack
+
+- [Next.js 16](https://nextjs.org/) (App Router, Turbopack)
+- [React 19](https://react.dev/) and TypeScript
+- [Tailwind CSS 4](https://tailwindcss.com/)
+- [Vercel AI SDK](https://ai-sdk.dev/) with Google Gemini
+- [Upstash Redis](https://upstash.com/) for rate limiting
+- [Zod](https://zod.dev/) for schema validation
+- [Vitest](https://vitest.dev/) for tests
+
+## Getting started
+
+Requires Node.js 24 (or a compatible Node 20.9+ release) and npm.
+
+```bash
+npm install
+```
+
+Create `.env.local` in the project root:
+
+```bash
+GEMINI_API_KEY=your-google-gemini-api-key
+UPSTASH_REDIS_REST_URL=https://your-redis.upstash.io
+UPSTASH_REDIS_REST_TOKEN=your-upstash-token
+```
+
+Start the development server:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start the development server |
+| `npm run build` | Create a production build |
+| `npm run start` | Start the production server |
+| `npm run lint` | Run ESLint |
+| `npm run typecheck` | Generate Next.js route types and type-check with `tsc` |
+| `npm test` | Run the Vitest suite |
 
-## Learn More
+## API
 
-To learn more about Next.js, take a look at the following resources:
+`POST /api/extract-letter`
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Request body:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```json
+{ "letterText": "The letter text to analyze" }
+```
 
-## Deploy on Vercel
+- `letterText` is required and must be between 1 and 20,000 characters.
+- Returns a `LetterResult` on success (`200`).
+- Error responses use `{ "error": { "code": "...", "message": "..." } }`:
+  - `400` invalid JSON or validation failure
+  - `429` rate limit reached (`Retry-After` header in seconds)
+  - `500` extraction failed
+  - `503` extraction service unreachable
+  - `504` extraction timed out
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+In development, a letter containing `[MOCK]` returns a hardcoded result.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Project structure
+
+```text
+app/
+  page.tsx                       Landing page and request state handling
+  api/extract-letter/route.ts    Extraction endpoint
+components/                      UI components (form, results, errors, envelope)
+lib/
+  gemini.ts                      Gemini extraction + retry logic
+  grounding.ts                   Source verification
+  normalize.ts                   Value normalization
+  redact.ts                      IBAN redaction
+  rate-limit.ts                  Upstash rate limiters
+  mock-result.ts                 Dev mock result
+test-data/                       Sample letter PDFs
+docs/preview.png                 README preview image
+.github/workflows/ci.yml         CI workflow (lint, typecheck, test, build)
+```
+
+## Testing & CI
+
+```bash
+npm test
+```
+
+Pull requests and pushes to `main` run the GitHub Actions workflow in `.github/workflows/ci.yml`, which installs dependencies, runs lint, typecheck, and tests, and verifies the production build.
