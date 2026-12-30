@@ -26,9 +26,9 @@ function appearsIn(letter: string, value: string, separator: string): boolean {
  * Returns the grounded fields that are not backed by the letter.
  *
  * A field is unverified when it has a value but:
- * - the value is not written in the letter (grounding), or
  * - the source is missing, or
- * - the source is not written in the letter (highlighting).
+ * - the source is not written in the letter (highlighting), or
+ * - the source does not contain the value (grounding).
  */
 export function findUnverified(
     raw: LetterInput,
@@ -42,14 +42,15 @@ export function findUnverified(
         const rawValue = raw[field]?.value?.trim();
         const source = raw[field]?.source?.trim();
 
-        // grounding: the value must appear in the letter
         const separator = field === "senderAddress" ? "[\\s,]+" : "\\s+";
-        if (rawValue && !appearsIn(letterText, rawValue, separator)) {
-            return true;
-        }
 
         // highlighting: the source must appear in the letter
         if (!source || !appearsIn(letterText, source, "\\s+")) {
+            return true;
+        }
+
+        // grounding: the source must contain the value it is quoted for
+        if (rawValue && !appearsIn(source, rawValue, separator)) {
             return true;
         }
 

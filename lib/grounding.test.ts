@@ -120,6 +120,49 @@ describe("findUnverified", () => {
         expect(findUnverified(raw, data, letter)).toContain("amount");
     });
 
+    it("flags a value that appears in the letter but not in its source", () => {
+        const feeLetter = "A GmbH\nMahngebühr 5,00 €, gesamt 84,20 €.";
+        const raw: LetterInput = {
+            ...rawBase,
+            amount: { value: "5,00 €", source: "84,20 €" },
+        };
+        const data: Letter = { ...dataBase, amount: 5 };
+
+        expect(findUnverified(raw, data, feeLetter)).toEqual(["amount"]);
+    });
+
+    it("accepts a longer source phrase that contains the value", () => {
+        const raw: LetterInput = {
+            ...rawBase,
+            amount: { value: "1.250,50 €", source: "Betrag: 1.250,50 €" },
+        };
+        const data: Letter = { ...dataBase, amount: 1250.5 };
+
+        expect(findUnverified(raw, data, letter)).toEqual([]);
+    });
+
+    it("does not match a value inside a larger amount in the source", () => {
+        const partialLetter = `${letter}\nTeilbetrag 250,50 €`;
+        const raw: LetterInput = {
+            ...rawBase,
+            amount: { value: "250,50 €", source: "1.250,50 €" },
+        };
+        const data: Letter = { ...dataBase, amount: 250.5 };
+
+        expect(findUnverified(raw, data, partialLetter)).toContain("amount");
+    });
+
+    it("grounds dates by their raw value, not the normalized ISO value", () => {
+        const dateLetter = "Zahlbar bis 17.12.2026.";
+        const raw: LetterInput = {
+            ...rawBase,
+            deadline: { value: "17.12.2026", source: "17.12.2026" },
+        };
+        const data: Letter = { ...dataBase, deadline: "2026-12-17" };
+
+        expect(findUnverified(raw, data, dateLetter)).toEqual([]);
+    });
+
     it("ignores case", () => {
         const raw: LetterInput = {
             ...rawBase,

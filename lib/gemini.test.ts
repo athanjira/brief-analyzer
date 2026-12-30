@@ -163,6 +163,21 @@ describe("extractLetter", () => {
     await expect(extractLetter(LETTER)).rejects.toThrow("boom");
   });
 
+  it("flags a value whose source does not contain it", async () => {
+    const feeLetter = "A GmbH\nMahngebühr 5,00 €, gesamt 84,20 €.";
+    mock.mockResolvedValue(
+      reply({ ...output, deadline: field(null), amount: field("5,00 €", "84,20 €") }),
+    );
+    const result = await extractLetter(feeLetter);
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      status: "need_review",
+      data: { amount: 5 },
+      originalValues: { amount: "5,00 €" },
+      unverified: ["amount"],
+    });
+  });
+
   it("flags a source that is not in the letter, without retrying", async () => {
     mock.mockResolvedValue(reply({ ...output, deadline: field("28.02.2027") }));
     const result = await extractLetter(LETTER);
