@@ -165,8 +165,10 @@ export function LetterResultComponent({
     const unverifiedSet = new Set<LetterField>(result.unverified ?? []);
 
     const reasonMap = new Map<string, string>();
+    const generalReasons: string[] = [];
     for (const r of result.reasons ?? []) {
         if (r.field) reasonMap.set(r.field, r.message);
+        else generalReasons.push(r.message);
     }
 
     const active = pinned ?? focus ?? hover;
@@ -317,7 +319,9 @@ export function LetterResultComponent({
                     </span>
                     {result.status === "need_review" && (
                         <span className="text-xs text-zinc-600">
-                            Review the fields marked below.
+                            {result.data
+                                ? "Review the fields marked below."
+                                : "The letter could not be extracted. Try again with Start Again."}
                         </span>
                     )}
                 </div>
@@ -339,6 +343,19 @@ export function LetterResultComponent({
                     </button>
                 </div>
             </div>
+
+            {generalReasons.length > 0 && (
+                <div
+                    role="alert"
+                    className="px-border px-error flex flex-col gap-1 bg-[#FDEDEA] p-4 text-[#0F1F38]"
+                >
+                    {generalReasons.map((reason, index) => (
+                        <p key={index} className="text-sm font-semibold text-[#C8372D]">
+                            {reason}
+                        </p>
+                    ))}
+                </div>
+            )}
 
             {/* Key Extracts (Summary & Action Required) */}
             <section className="px-border bg-[#DCE5EE] p-5">
