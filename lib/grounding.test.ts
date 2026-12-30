@@ -6,7 +6,7 @@ const letter = `Stadtwerke Musterstadt
 GmbH
 Hauptstraße 1
 12345 Musterstadt
-info@stadtwerke.de.
+info@example.com.
 Betrag: 1.250,50 € bis 11.1.2027, Nr. RE-2027-001`;
 
 const rawBase: LetterInput = {
@@ -44,7 +44,7 @@ describe("findUnverified", () => {
                 value: "Hauptstraße 1, 12345 Musterstadt",
                 source: "Hauptstraße 1\n12345 Musterstadt",
             },
-            senderEmail: { value: "info@stadtwerke.de", source: "info@stadtwerke.de" },
+            senderEmail: { value: "info@example.com", source: "info@example.com" },
             deadline: { value: "11.1.2027", source: "11.1.2027" },
             amount: { value: "1.250,50 €", source: "1.250,50 €" },
             referenceNumber: { value: "RE-2027-001", source: "RE-2027-001" },
@@ -53,7 +53,7 @@ describe("findUnverified", () => {
             ...dataBase,
             sender: "Stadtwerke Musterstadt GmbH",
             senderAddress: "Hauptstraße 1, 12345 Musterstadt",
-            senderEmail: "info@stadtwerke.de",
+            senderEmail: "info@example.com",
             deadline: "2027-01-11",
             amount: 1250.5,
             referenceNumber: "RE-2027-001",

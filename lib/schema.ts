@@ -4,7 +4,7 @@ export const letterSchema = z.object({
     sender: z.string().trim().min(1, "No sender found in the letter").nullable(),
     senderAddress: z.string().trim().min(1).nullable(),
     senderPhone: z.string().trim().min(1).nullable(),
-    senderEmail: z.string().trim().min(1).nullable(),
+    senderEmail: z.string().trim().pipe(z.email()).nullable(),
     letterDate: z.iso.date().nullable(), // YYYY-MM-DD
     deadline: z.iso.date().nullable(), // YYYY-MM-DD
     amount: z.number().nonnegative().nullable(),

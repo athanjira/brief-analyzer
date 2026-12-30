@@ -58,6 +58,20 @@ describe("validateField", () => {
             expect(validateField("actionRequired", "")).toEqual({ ok: true, value: null });
         });
 
+        it("rejects an invalid email address", () => {
+            expect(validateField("senderEmail", "hello")).toEqual({
+                ok: false,
+                message: "Please enter a valid email address, for example info@example.com.",
+            });
+        });
+
+        it("accepts and trims a valid email address", () => {
+            expect(validateField("senderEmail", "info@example.com")).toEqual({
+                ok: true,
+                value: "info@example.com",
+            });
+        });
+
         it("validates sender and trims it", () => {
             expect(validateField("sender", "  Stadtwerke Musterstadt GmbH  ")).toEqual({
                 ok: true,

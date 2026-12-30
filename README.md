@@ -1,6 +1,6 @@
 # Brief Analyzer
 
-Paste a german letter, invoice, or formal notice and get its key details extracted, checked against the original text, and ready to review.
+Paste a German letter, invoice, or formal notice and get its key details extracted, checked against the original text, and ready to review.
 
 ![Brief Analyzer preview](docs/preview.png)
 

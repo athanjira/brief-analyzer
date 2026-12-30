@@ -88,8 +88,9 @@ export default function Home() {
             abortRef.current.abort();
             abortRef.current = null;
         }
+        const extractionFailed = requestState.status === "done" && requestState.result.data === null;
         setRequestState({ status: "ready" });
-        setLetterText("");
+        if (!extractionFailed) setLetterText("");
     };
 
     const handleUpdateField = (field: keyof Letter, value: string | number | null) => {
