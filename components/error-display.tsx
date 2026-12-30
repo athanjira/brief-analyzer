@@ -1,7 +1,7 @@
 "use client";
 
 interface AppError {
-    status: number;
+    status?: number;
     code: string;
     message: string;
     retryAfter?: string;
@@ -16,12 +16,15 @@ interface ErrorDisplayProps {
 export function ErrorDisplay({ error, onRetry, onDismiss }: ErrorDisplayProps) {
     if (!error) return null;
 
-    const { status, message, retryAfter } = error;
+    const { status, code, message, retryAfter } = error;
 
     let title = "Error";
     let description = message;
 
-    if (status === 400) {
+    if (code === "NETWORK_ERROR" || !status) {
+        title = "Connection Problem";
+        description = message || "Couldn't reach the server. Check your connection and try again.";
+    } else if (status === 400) {
         title = "Bad Request";
         description = message || "The request could not be understood or is missing required information.";
     } else if (status === 429) {
@@ -29,6 +32,13 @@ export function ErrorDisplay({ error, onRetry, onDismiss }: ErrorDisplayProps) {
         description = retryAfter
             ? `You have reached the rate limit. You can try again after ${retryAfter} seconds.`
             : message || "Too many requests. Please try again later.";
+    } else if (status === 503) {
+        title = "Service Unavailable";
+        description =
+            message || "The service is unreachable. Check your connection and try again.";
+    } else if (status === 504) {
+        title = "Request Timed Out";
+        description = message || "The request took too long. Please try again.";
     } else if (status >= 500) {
         title = "Internal Server Error";
         description = "There is an error on our side. Please try again later.";
@@ -40,7 +50,8 @@ export function ErrorDisplay({ error, onRetry, onDismiss }: ErrorDisplayProps) {
                 <div>
                     <h3 className="font-bold text-sm flex items-center gap-2 text-[#C8372D]">
                         <span className="inline-block h-2 w-2 bg-[#C8372D]" />
-                        {title} ({status})
+                        {title}
+                        {status ? ` (${status})` : ""}
                     </h3>
                     <p className="mt-1 text-sm text-[#0F1F38]">{description}</p>
                 </div>

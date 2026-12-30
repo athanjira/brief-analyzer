@@ -11,7 +11,7 @@ type RequestState =
     | { status: "ready" }
     | { status: "processing" }
     | { status: "done"; result: LetterResult }
-    | { status: "error"; statusCode?: number; message: string; retryAfterSeconds?: number };
+    | { status: "error"; code?: string; statusCode?: number; message: string; retryAfterSeconds?: number };
 
 export default function Home() {
     const [requestState, setRequestState] = useState<RequestState>({ status: "ready" });
@@ -35,15 +35,23 @@ export default function Home() {
                 signal: controller.signal,
             });
 
-            const data = await response.json();
+            const data = await response.json().catch(() => null);
 
             if (!response.ok) {
-                const retryAfterHeader = response.headers.get("Retry-After") || data.error?.details?.retryAfter;
+                const retryAfterHeader = response.headers.get("Retry-After") || data?.error?.details?.retryAfter;
+                const retryAfterSeconds = retryAfterHeader ? Number(retryAfterHeader) : undefined;
                 setRequestState({
                     status: "error",
+                    code: data?.error?.code || "API_ERROR",
                     statusCode: response.status,
-                    message: data.error?.message || "An unexpected error occurred",
-                    retryAfterSeconds: retryAfterHeader ? Number(retryAfterHeader) : undefined,
+                    message:
+                        data?.error?.message ||
+                        response.statusText ||
+                        "An unexpected error occurred",
+                    retryAfterSeconds:
+                        retryAfterSeconds !== undefined && Number.isFinite(retryAfterSeconds)
+                            ? retryAfterSeconds
+                            : undefined,
                 });
                 return;
             }
@@ -59,8 +67,8 @@ export default function Home() {
             }
             setRequestState({
                 status: "error",
-                statusCode: 500,
-                message: err instanceof Error ? err.message : "Failed to connect to the server",
+                code: "NETWORK_ERROR",
+                message: "Couldn't reach the server. Check your connection and try again.",
             });
         } finally {
             abortRef.current = null;
@@ -149,8 +157,8 @@ export default function Home() {
                     {requestState.status === "error" && (
                         <ErrorDisplay
                             error={{
-                                status: requestState.statusCode || 500,
-                                code: "API_ERROR",
+                                status: requestState.statusCode,
+                                code: requestState.code || "API_ERROR",
                                 message: requestState.message,
                                 retryAfter: requestState.retryAfterSeconds ? String(requestState.retryAfterSeconds) : undefined,
                             }}

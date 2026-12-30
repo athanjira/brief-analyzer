@@ -23,6 +23,49 @@ const bodySchema = z.object(
     { error: "Request body must be a JSON object" },
 );
 
+const NETWORK_ERROR_CODES = new Set([
+    "ENOTFOUND",
+    "EAI_AGAIN",
+    "ECONNREFUSED",
+    "ECONNRESET",
+    "ECONNABORTED",
+    "ETIMEDOUT",
+    "ENETUNREACH",
+    "EHOSTUNREACH",
+    "EPIPE",
+    "UND_ERR_CONNECT_TIMEOUT",
+    "UND_ERR_SOCKET",
+    "UND_ERR_CLOSED",
+]);
+
+function hasNetworkError(error: unknown): boolean {
+    let current: unknown = RetryError.isInstance(error) ? error.lastError : error;
+    const seen = new Set<unknown>();
+
+    while (current && typeof current === "object" && !seen.has(current)) {
+        seen.add(current);
+
+        if (APICallError.isInstance(current) && current.statusCode === undefined) {
+            return true;
+        }
+
+        if (current instanceof Error) {
+            const message = current.message.toLowerCase();
+            if (message.includes("fetch failed") || message.includes("cannot connect to api")) {
+                return true;
+            }
+            const code = (current as { code?: unknown }).code;
+            if (typeof code === "string" && NETWORK_ERROR_CODES.has(code)) {
+                return true;
+            }
+        }
+
+        current = (current as { cause?: unknown }).cause;
+    }
+
+    return false;
+}
+
 function isGeminiRateLimit(error: unknown) {
     const cause = RetryError.isInstance(error) ? error.lastError : error;
     return APICallError.isInstance(cause) && cause.statusCode === 429;
@@ -127,6 +170,24 @@ export async function POST(request: NextRequest) {
         }
 
         const limited = isGeminiRateLimit(error);
+        const offline = !limited && hasNetworkError(error);
+
+        if (offline) {
+            logRequest({
+                method,
+                path,
+                status: 503,
+                durationMs: Date.now() - start,
+                errorCode: "SERVICE_UNAVAILABLE",
+                errorMessage: error instanceof Error ? error.message : String(error),
+            });
+            return apiError(
+                503,
+                "SERVICE_UNAVAILABLE",
+                "Couldn't reach the extraction service. Check your connection and try again.",
+            );
+        }
+
         const status = limited ? 429 : 500;
         const code = limited ? "RATE_LIMITED" : "INTERNAL_ERROR";
 
