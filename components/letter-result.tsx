@@ -80,6 +80,61 @@ function formatValue(field: LetterField, value: Letter[LetterField]): string {
     return String(value);
 }
 
+function toDraftValue(value: Letter[LetterField]): string {
+    if (value === null || value === undefined) return "";
+    return String(value);
+}
+
+interface EditableFieldProps {
+    field: LetterField;
+    initialValue: string;
+    isLongText: boolean;
+    onVerify: (field: LetterField, value: string | number | null) => void;
+}
+
+function EditableField({ field, initialValue, isLongText, onVerify }: EditableFieldProps) {
+    const [draft, setDraft] = useState(initialValue);
+
+    const handleVerify = () => {
+        if (draft === "") {
+            onVerify(field, null);
+        } else if (field === "amount") {
+            onVerify(field, Number(draft));
+        } else {
+            onVerify(field, draft);
+        }
+    };
+
+    return (
+        <div className="flex flex-col gap-5">
+            {isLongText ? (
+                <textarea
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    rows={field === "summary" ? 4 : 3}
+                    className="px-border w-full bg-[#FFFDF7] p-4 text-sm text-[#0F1F38]"
+                />
+            ) : (
+                <input
+                    type={field === "amount" ? "number" : "text"}
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    className="px-border w-full bg-[#FFFDF7] p-4 text-sm text-[#0F1F38]"
+                />
+            )}
+            <div className="flex justify-end">
+                <button
+                    type="button"
+                    onClick={handleVerify}
+                    className="px-border bg-[#FFFDF7] px-3 py-1.5 text-xs font-semibold text-[#0F1F38] transition-colors hover:bg-[#DCE5EE]"
+                >
+                    Verify
+                </button>
+            </div>
+        </div>
+    );
+}
+
 export function LetterResultComponent({
     result,
     originalLetterText,
@@ -147,7 +202,7 @@ export function LetterResultComponent({
         const reviewNote = reasonMap.get(field);
         const hasSource = (sources[field]?.trim() ?? "") !== "";
         const isUnverified = unverifiedSet.has(field);
-        const isEditable = Boolean(reviewNote);
+        const isEditable = Boolean(reviewNote) || isUnverified;
         const isLongText =
             field === "summary" || field === "actionRequired" || field === "senderAddress";
 
@@ -158,75 +213,46 @@ export function LetterResultComponent({
 
         const inner = (
             <>
-                <div className="flex items-start justify-between gap-2 mb-1.5">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
                     <span className="text-xs font-bold uppercase tracking-wide text-[#0F1F38]">
                         {FIELD_LABELS[field]}
                     </span>
                     <span className="flex items-center gap-1.5">
-                        {reviewNote && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-[#C8372D]">
-                                <span className="h-1.5 w-1.5 bg-[#C8372D]" />
+                        {(reviewNote || isUnverified) && (
+                            <span className="inline-flex items-center gap-1 py-0.5 text-[11px] text-[#C8372D]">
                                 Needs review
+                                <span className="h-2.5 w-2.5 bg-[#C8372D]" />
                             </span>
                         )}
                         {hasSource && <span className="h-2.5 w-2.5 bg-[#E8B85C]" aria-hidden="true" />}
                     </span>
                 </div>
 
+                {reviewNote && (
+                    <p className="mb-2 text-xs font-semibold text-[#C8372D] flex items-start gap-1.5">
+                        <span aria-hidden>!</span>
+                        <span>{reviewNote}</span>
+                    </p>
+                )}
+
                 {isEditable ? (
-                    isLongText ? (
-                        <textarea
-                            value={value !== null && value !== undefined ? String(value) : ""}
-                            onChange={(e) =>
-                                onUpdateField(field, e.target.value === "" ? null : e.target.value)
-                            }
-                            rows={field === "summary" ? 4 : 3}
-                            className="w-full rounded-none border-2 border-[#0F1F38] bg-white px-3 py-2 text-sm text-[#0F1F38]"
-                        />
-                    ) : (
-                        <input
-                            type={field === "amount" ? "number" : "text"}
-                            value={value !== null && value !== undefined ? String(value) : ""}
-                            onChange={(e) => {
-                                const val = e.target.value;
-                                onUpdateField(
-                                    field,
-                                    field === "amount"
-                                        ? val === ""
-                                            ? null
-                                            : Number(val)
-                                        : val === ""
-                                            ? null
-                                            : val,
-                                );
-                            }}
-                            className="w-full rounded-none border-2 border-[#0F1F38] bg-white px-3 py-2 text-sm text-[#0F1F38]"
-                        />
-                    )
+                    <EditableField
+                        field={field}
+                        initialValue={toDraftValue(value)}
+                        isLongText={isLongText}
+                        onVerify={onUpdateField}
+                    />
                 ) : (
                     <div className="text-sm text-[#0F1F38] leading-relaxed">
                         {formatValue(field, value)}
                     </div>
                 )}
-
-                {isUnverified && (
-                    <p className="mt-2 text-xs font-semibold text-[#1F4E8C] flex items-start gap-1.5">
-                        <span aria-hidden>!</span>
-                        <span>Check manually</span>
-                    </p>
-                )}
-
-                {reviewNote && (
-                    <p className="mt-2 text-xs font-semibold text-[#C8372D] flex items-start gap-1.5">
-                        <span aria-hidden>!</span>
-                        <span>{reviewNote}</span>
-                    </p>
-                )}
             </>
         );
 
         const cardClasses =
-            `${pxClass} bg-[#FFFDF7] p-4 text-left ` +
+            `${pxClass} p-4 text-left ` +
+            (reviewNote || isUnverified ? "bg-[#FDECEC] " : "bg-[#FFFDF7] ") +
             (hasSource ? "hover:bg-[#DCE5EE] " : "") +
             (isEmphasized ? "bg-[#FBE7B5] " : "");
 
@@ -334,6 +360,12 @@ export function LetterResultComponent({
                     {DETAIL_FIELDS.map((field) => renderFieldRow(field))}
                 </div>
             </section>
+
+            {/* Attribution */}
+            <div className="flex items-center justify-center gap-1.5 font-heading text-xs font-normal text-zinc-600">
+                <span aria-hidden="true">✦</span>
+                Powered by Gemini
+            </div>
         </div>
     );
 }

@@ -128,9 +128,6 @@ export default function Home() {
                             <p className="text-xs text-zinc-600">Extract & review official letters</p>
                         </div>
                     </div>
-                    <span className="hidden sm:inline text-xs font-medium text-zinc-600">
-                        Powered by Gemini
-                    </span>
                 </div>
             </header>
 

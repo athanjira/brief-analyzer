@@ -90,7 +90,9 @@ mark:focus-visible {
 }
 
 textarea.px-border:focus,
-textarea.px-border:focus-visible {
+textarea.px-border:focus-visible,
+input.px-border:focus,
+input.px-border:focus-visible {
   outline: none;
   background: #fff;
   box-shadow:
@@ -100,7 +102,8 @@ textarea.px-border:focus-visible {
 }
 
 @media (forced-colors: active) {
-  textarea.px-border:focus {
+  textarea.px-border:focus,
+  input.px-border:focus {
     outline: 3px solid;
   }
 }
