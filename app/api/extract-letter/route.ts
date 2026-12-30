@@ -1,6 +1,7 @@
 import { apiError } from "@/lib/api-error";
 import { extractLetter } from "@/lib/gemini";
 import { logRequest } from "@/lib/logger";
+import { isMockRequest, mockLetterResult } from "@/lib/mock-result";
 import { checkDailyLimit, checkIpLimit } from "@/lib/rate-limit";
 import { APICallError, RetryError } from "ai";
 import { NextRequest, NextResponse } from "next/server";
@@ -73,6 +74,12 @@ export async function POST(request: NextRequest) {
                 errorCode: "VALIDATION_ERROR",
             });
             return apiError(400, "VALIDATION_ERROR", parsed.error.issues[0].message);
+        }
+
+        // Dev-only: return a hardcoded result for manually testing the UI.
+        if (process.env.NODE_ENV !== "production" && isMockRequest(parsed.data.letterText)) {
+            logRequest({ method, path, status: 200, durationMs: Date.now() - start });
+            return NextResponse.json(mockLetterResult(), { status: 200 });
         }
 
         const dailyLimit = await checkDailyLimit();
