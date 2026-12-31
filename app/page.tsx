@@ -5,25 +5,25 @@ import PixelEnvelope from "@/components/pixel-envelope";
 import { InputLetterForm } from "@/components/input-letter-form";
 import { LetterResultComponent } from "@/components/letter-result";
 import { ErrorDisplay } from "@/components/error-display";
+import { PdfError, extractPdfText } from "@/lib/pdf";
 import type { LetterResult, Letter } from "@/lib/schema";
 
 type RequestState =
     | { status: "ready" }
-    | { status: "processing" }
+    | { status: "processing"; message: string }
     | { status: "done"; result: LetterResult }
     | { status: "error"; code?: string; statusCode?: number; message: string; retryAfterSeconds?: number };
+
+type LastInput = { source: "text"; text: string } | { source: "pdf"; file: File };
 
 export default function Home() {
     const [requestState, setRequestState] = useState<RequestState>({ status: "ready" });
     const [letterText, setLetterText] = useState("");
+    const [lastInput, setLastInput] = useState<LastInput | null>(null);
     const abortRef = useRef<AbortController | null>(null);
 
-    const handleSubmitLetter = async (text: string) => {
-        setLetterText(text);
-        setRequestState({ status: "processing" });
-
-        const controller = new AbortController();
-        abortRef.current = controller;
+    const runExtraction = async (text: string, controller: AbortController) => {
+        setRequestState({ status: "processing", message: "Extracting and analyzing letter..." });
 
         try {
             const response = await fetch("/api/extract-letter", {
@@ -71,7 +71,52 @@ export default function Home() {
                 message: "Couldn't reach the server. Check your connection and try again.",
             });
         } finally {
-            abortRef.current = null;
+            if (abortRef.current === controller) abortRef.current = null;
+        }
+    };
+
+    const handleSubmitLetter = async (text: string) => {
+        setLastInput({ source: "text", text });
+        setLetterText(text);
+        const controller = new AbortController();
+        abortRef.current = controller;
+        await runExtraction(text, controller);
+    };
+
+    const handleSubmitPdf = async (file: File) => {
+        setLastInput({ source: "pdf", file });
+        const controller = new AbortController();
+        abortRef.current = controller;
+        setRequestState({ status: "processing", message: "Reading PDF..." });
+
+        try {
+            const { text } = await extractPdfText(file, {
+                signal: controller.signal,
+                onProgress: (page, pageCount) =>
+                    setRequestState({
+                        status: "processing",
+                        message: `Reading page ${page} of ${pageCount}…`,
+                    }),
+            });
+            if (controller.signal.aborted) return;
+            setLetterText(text);
+            await runExtraction(text, controller);
+        } catch (error) {
+            if (
+                controller.signal.aborted ||
+                (error instanceof Error && error.name === "AbortError")
+            ) {
+                setRequestState({ status: "ready" });
+                return;
+            }
+            setRequestState({
+                status: "error",
+                code: error instanceof PdfError ? error.code : "PDF_ERROR",
+                message:
+                    error instanceof Error ? error.message : "Could not read this PDF",
+            });
+        } finally {
+            if (abortRef.current === controller) abortRef.current = null;
         }
     };
 
@@ -90,6 +135,7 @@ export default function Home() {
         }
         const extractionFailed = requestState.status === "done" && requestState.result.data === null;
         setRequestState({ status: "ready" });
+        setLastInput(null);
         if (!extractionFailed) setLetterText("");
     };
 
@@ -164,7 +210,8 @@ export default function Home() {
                                 retryAfter: requestState.retryAfterSeconds ? String(requestState.retryAfterSeconds) : undefined,
                             }}
                             onRetry={() => {
-                                if (letterText) handleSubmitLetter(letterText);
+                                if (lastInput?.source === "pdf") handleSubmitPdf(lastInput.file);
+                                else if (lastInput?.source === "text") handleSubmitLetter(lastInput.text);
                             }}
                             onDismiss={() => setRequestState({ status: "ready" })}
                         />
@@ -176,7 +223,7 @@ export default function Home() {
                             <div className="flex items-center gap-3">
                                 <span className="h-6 w-6 animate-spin rounded-full border-2 border-[#1D3557] border-t-transparent" />
                                 <span className="text-base font-medium text-zinc-700">
-                                    Extracting and analyzing letter...
+                                    {requestState.message}
                                 </span>
                             </div>
                             <button
@@ -192,7 +239,8 @@ export default function Home() {
                     {/* Ready State */}
                     {requestState.status === "ready" && (
                         <InputLetterForm
-                            onSubmit={handleSubmitLetter}
+                            onSubmitText={handleSubmitLetter}
+                            onSubmitPdf={handleSubmitPdf}
                             isLoading={false}
                             initialValue={letterText}
                         />

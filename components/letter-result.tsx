@@ -139,7 +139,7 @@ function EditableField({ field, initialValue, isLongText, onVerify }: EditableFi
                 <button
                     type="button"
                     onClick={handleVerify}
-                    className="px-border bg-[#FFFDF7] px-3 py-1.5 text-xs font-semibold text-[#0F1F38] transition-colors hover:bg-[#DCE5EE]"
+                    className="px-shadow bg-[#FFFDF7] px-3 py-1.5 text-xs font-semibold text-[#0F1F38] transition-colors hover:bg-[#DCE5EE]"
                 >
                     Verify
                 </button>
@@ -326,18 +326,18 @@ export function LetterResultComponent({
                     )}
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-5">
                     <button
                         type="button"
                         onClick={handleCopy}
-                        className="px-border bg-[#FFFDF7] px-3 py-1.5 text-xs font-semibold text-[#0F1F38] transition-colors hover:bg-[#DCE5EE]"
+                        className="px-shadow bg-[#FFFDF7] px-3 py-1.5 text-xs font-semibold text-[#0F1F38] transition-colors hover:bg-[#DCE5EE]"
                     >
                         {copied ? "Copied!" : "Copy Result"}
                     </button>
                     <button
                         type="button"
                         onClick={onStartAgain}
-                        className="px-border bg-[#1D3557] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#2A4A73]"
+                        className="px-shadow bg-[#1D3557] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#2A4A73]"
                     >
                         Start Again
                     </button>
