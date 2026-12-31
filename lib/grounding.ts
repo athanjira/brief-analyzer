@@ -42,7 +42,7 @@ export function findUnverified(
         const rawValue = raw[field]?.value?.trim();
         const source = raw[field]?.source?.trim();
 
-        const separator = field === "senderAddress" ? "[\\s,]+" : "\\s+";
+        const separator = field === "senderAddress" ? "[\\s,;·•|]+" : "\\s+";
 
         // highlighting: the source must appear in the letter
         if (!source || !appearsIn(letterText, source, "\\s+")) {

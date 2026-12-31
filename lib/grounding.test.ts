@@ -173,6 +173,23 @@ describe("findUnverified", () => {
         expect(findUnverified(raw, data, letter.toUpperCase())).toEqual([]);
     });
 
+    it("accepts an address joined with a middle dot in the letter", () => {
+        const dottedLetter = "Musterstraße 1 · 00000 Musterstadt\n";
+        const raw: LetterInput = {
+            ...rawBase,
+            senderAddress: {
+                value: "Musterstraße 1, 00000 Musterstadt",
+                source: "Musterstraße 1 · 00000 Musterstadt",
+            },
+        };
+        const data: Letter = {
+            ...dataBase,
+            senderAddress: "Musterstraße 1, 00000 Musterstadt",
+        };
+
+        expect(findUnverified(raw, data, dottedLetter)).toEqual([]);
+    });
+
     it("flags an address made of commas", () => {
         const raw: LetterInput = {
             ...rawBase,
