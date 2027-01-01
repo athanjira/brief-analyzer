@@ -239,7 +239,7 @@ export default function Home() {
             </header>
 
             <main className="flex-1 px-4 pt-8 pb-5 sm:px-6">
-                <PixelEnvelope>
+                <PixelEnvelope animate>
                     {/* Hero Section when ready */}
                     {requestState.status === "ready" && (
                         <div className="flex flex-col items-center text-center gap-2 mb-8">

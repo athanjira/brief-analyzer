@@ -1,26 +1,148 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+    animate,
+    motion,
+    steps,
+    useMotionValue,
+    useMotionValueEvent,
+    useReducedMotion,
+} from "motion/react";
 
 const css = `
 .pe-stage{position:relative;max-width:728px;margin:0 auto}
 .pe-back,.pe-front{position:absolute;left:0;bottom:0;width:100%;display:block;pointer-events:none}
 .pe-back{height:576px;z-index:0}
+.pe-flap-wrap{position:absolute;left:0;bottom:0;width:100%;height:576px;pointer-events:none;transform-origin:50% 32.6389%;z-index:0}
+.pe-flap{position:absolute;inset:0;width:100%;height:100%;display:block}
 .pe-front{height:392px;z-index:2}
 .pe-wrap{position:relative;z-index:1;width:82%;margin:0 auto 150px}
 .pe-frame{background:#6b4a2a;padding:4px;clip-path:polygon(8px 0,calc(100% - 8px) 0,calc(100% - 8px) 8px,100% 8px,100% calc(100% - 8px),calc(100% - 8px) calc(100% - 8px),calc(100% - 8px) 100%,8px 100%,8px calc(100% - 8px),0 calc(100% - 8px),0 8px,8px 8px)}
 .pe-paper{background:#FFFDF7;padding:40px 56px 416px;clip-path:polygon(4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px),0 4px,4px 4px)}
 .pe-stamp{position:absolute;top:-24px;right:-24px;width:60px;height:60px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:9px;line-height:1.2;font-weight:700;color:#0F1F38;background:#E8B85C;transform:rotate(12deg);clip-path:polygon(30% 0,70% 0,70% 10%,90% 10%,90% 30%,100% 30%,100% 70%,90% 70%,90% 90%,70% 90%,70% 100%,30% 100%,30% 90%,10% 90%,10% 70%,0 70%,0 30%,10% 30%,10% 10%,30% 10%)}
+.pe-stage.pe-clipping{clip-path:inset(-200px -200px 0 -200px)}
 @media (max-width:640px){.pe-wrap{width:92%}.pe-paper{padding:24px 16px 416px}}
+@media (prefers-reduced-motion:reduce){.pe-stage{opacity:1!important;transform:none!important;clip-path:none!important}.pe-flap-wrap{transform:none!important;z-index:0!important}.pe-flap-stripes{display:none!important}}
 `;
 
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+const FLAP_CLOSED_SCALE_Y = -1.277;
+const VIEWBOX_WIDTH = 728;
+const LETTER_INSIDE_OFFSET = 136;
+const INTRO_DURATION_MS = 2500;
+
 export default function PixelEnvelope({
-  children,
+    children,
+    animate: animateOnMount = false,
 }: {
-  children: ReactNode;
+    children: ReactNode;
+    animate?: boolean;
 }) {
-  return (
-    <div className="pe-stage">
-      <style>{css}</style>
-      <svg className="pe-back" viewBox="136 280 728 576" preserveAspectRatio="none" shapeRendering="crispEdges" aria-hidden="true">
+    const prefersReducedMotion = useReducedMotion();
+    const stageRef = useRef<HTMLDivElement>(null);
+    const wrapRef = useRef<HTMLDivElement>(null);
+    const frontRef = useRef<SVGSVGElement>(null);
+    const [flapClosed, setFlapClosed] = useState(animateOnMount);
+    const [isAnimating, setIsAnimating] = useState(false);
+    const [clipping, setClipping] = useState(false);
+
+    const stageY = useMotionValue(0);
+    const stageScale = useMotionValue(animateOnMount ? 0.97 : 1);
+    const stageOpacity = useMotionValue(animateOnMount ? 0 : 1);
+    const flapScaleY = useMotionValue(animateOnMount ? FLAP_CLOSED_SCALE_Y : 1);
+    const letterY = useMotionValue(0);
+
+    useMotionValueEvent(flapScaleY, "change", (latest) => {
+        if (latest >= 0) setFlapClosed(false);
+    });
+
+    useIsomorphicLayoutEffect(() => {
+        const stage = stageRef.current;
+        const wrap = wrapRef.current;
+        const front = frontRef.current;
+        if (!stage || !wrap || !front) return;
+
+        const finish = () => {
+            stageOpacity.set(1);
+            stageScale.set(1);
+            stageY.set(0);
+            flapScaleY.set(1);
+            letterY.set(0);
+            setFlapClosed(false);
+            setIsAnimating(false);
+            setClipping(false);
+        };
+
+        if (!animateOnMount || prefersReducedMotion) {
+            finish();
+            return;
+        }
+
+        const controls: ReturnType<typeof animate>[] = [];
+        let cancelled = false;
+
+        // Reset before measuring, in case the effect re-runs (e.g. Strict Mode).
+        finish();
+        stage.style.transform = "";
+        wrap.style.transform = "";
+
+        const distanceScale = Math.min(1, stage.clientWidth / VIEWBOX_WIDTH);
+        const frontRect = front.getBoundingClientRect();
+        const wrapRect = wrap.getBoundingClientRect();
+        const envelopeBottom = frontRect.bottom;
+        const centerY =
+            window.innerHeight / 2 - (frontRect.top + frontRect.height / 2);
+        const hiddenLetterY =
+            envelopeBottom - LETTER_INSIDE_OFFSET * distanceScale - wrapRect.top;
+
+        stageOpacity.set(0);
+        stageScale.set(0.97);
+        stageY.set(centerY);
+        flapScaleY.set(FLAP_CLOSED_SCALE_Y);
+        letterY.set(hiddenLetterY);
+        setFlapClosed(true);
+        setIsAnimating(true);
+        setClipping(true);
+
+        controls.push(
+            animate(stageOpacity, 1, { duration: 0.5, ease: "linear" }),
+            animate(stageScale, 1, { duration: 0.5 }),
+            animate(flapScaleY, 1, { delay: 0.55, duration: 0.95, ease: steps(6) }),
+            animate(stageY, 0, { delay: 1.15, duration: 1.35, ease: steps(10) }),
+            animate(letterY, 0, { delay: 1.15, duration: 1.35, ease: steps(10) }),
+        );
+
+        const timeout = window.setTimeout(() => {
+            if (cancelled) return;
+            controls.forEach((control) => control.stop());
+            finish();
+        }, INTRO_DURATION_MS);
+
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timeout);
+            controls.forEach((control) => control.stop());
+        };
+    }, [
+        animateOnMount,
+        prefersReducedMotion,
+        flapScaleY,
+        letterY,
+        stageOpacity,
+        stageScale,
+        stageY,
+    ]);
+
+    return (
+        <motion.div
+            ref={stageRef}
+            className={`pe-stage${clipping ? " pe-clipping" : ""}`}
+            style={{ opacity: stageOpacity, scale: stageScale, y: stageY }}
+        >
+            <style>{css}</style>
+<svg className="pe-back" viewBox="136 280 728 576" preserveAspectRatio="none" shapeRendering="crispEdges" aria-hidden="true">
       <path fill="#6b4a2a" d="M136 464h728v8h-728zM136 472h8v8h-8z"/>
       <path fill="#c9aa77" d="M144 472h712v8h-712z"/>
       <path fill="#6b4a2a" d="M856 472h8v8h-8zM136 480h8v8h-8z"/>
@@ -115,7 +237,21 @@ export default function PixelEnvelope({
       <path fill="#c9aa77" d="M144 832h712v8h-712z"/>
       <path fill="#6b4a2a" d="M856 832h8v8h-8zM136 840h8v8h-8z"/>
       <path fill="#c9aa77" d="M144 840h712v8h-712z"/>
-      <path fill="#6b4a2a" d="M856 840h8v8h-8zM136 848h728v8h-728zM496 280h16v8h-16zM480 288h16v8h-16z"/>
+      <path fill="#6b4a2a" d="M856 840h8v8h-8zM136 848h728v8h-728z"/>
+      <path fill="#6b4a2a" d="M136 464h728v8h-728z"/>
+      </svg>
+            <motion.div
+                className="pe-flap-wrap"
+                style={{ scaleY: flapScaleY, zIndex: flapClosed ? 3 : 0 }}
+            >
+                <svg
+                    className="pe-flap"
+                    viewBox="136 280 728 576"
+                    preserveAspectRatio="none"
+                    shapeRendering="crispEdges"
+                    aria-hidden="true"
+                >
+      <path fill="#6b4a2a" d="M496 280h16v8h-16zM480 288h16v8h-16z"/>
       <path fill="#e9cc98" d="M496 288h16v8h-16z"/>
       <path fill="#6b4a2a" d="M512 288h16v8h-16zM464 296h16v8h-16z"/>
       <path fill="#e9cc98" d="M480 296h48v8h-48z"/>
@@ -159,17 +295,42 @@ export default function PixelEnvelope({
       <path fill="#e9cc98" d="M176 448h648v8h-648z"/>
       <path fill="#6b4a2a" d="M824 448h16v8h-16zM144 456h16v8h-16z"/>
       <path fill="#e9cc98" d="M160 456h680v8h-680z"/>
-      <path fill="#6b4a2a" d="M840 456h16v8h-16zM136 464h728v8h-728z"/>
-      </svg>
-      <div className="pe-wrap">
-        <div className="pe-frame">
-          <div className="pe-paper">
-            {children}
-          </div>
-        </div>
-        <div className="pe-stamp" aria-hidden="true">LETTER<br />ANALYZER</div>
-      </div>
-      <svg className="pe-front" viewBox="136 464 728 392" preserveAspectRatio="none" shapeRendering="crispEdges" aria-hidden="true">
+      <path fill="#6b4a2a" d="M840 456h16v8h-16z"/>
+                {flapClosed && (
+                    <g className="pe-flap-stripes">
+                        {Array.from({ length: 21 * 4 }, (_, k) => {
+                            const i = Math.floor(k / 4);
+                            const j = k % 4;
+                            const x = 168 + i * 32;
+                            return (
+                                <rect
+                                    key={k}
+                                    x={x + 9 - j * 3}
+                                    y={456 + j * 2.5}
+                                    width={16}
+                                    height={2.6}
+                                    fill={i % 2 === 0 ? "#C8372D" : "#1F4E8C"}
+                                />
+                            );
+                        })}
+                    </g>
+                )}
+                </svg>
+            </motion.div>
+            <motion.div
+                ref={wrapRef}
+                className="pe-wrap"
+                style={{ y: letterY }}
+                inert={isAnimating ? true : undefined}
+            >
+                <div className="pe-frame">
+                    <div className="pe-paper">
+                        {children}
+                    </div>
+                </div>
+                <div className="pe-stamp" aria-hidden="true">LETTER<br />ANALYZER</div>
+            </motion.div>
+<svg ref={frontRef} className="pe-front" viewBox="136 464 728 392" preserveAspectRatio="none" shapeRendering="crispEdges" aria-hidden="true">
       <path fill="#6b4a2a" d="M136 464h8v4h-8zM856 464h8v4h-8zM136 468h8v4h-8zM856 468h8v4h-8zM136 472h24v4h-24zM840 472h24v4h-24zM136 476h24v4h-24zM840 476h24v4h-24zM136 480h8v4h-8z"/>
       <path fill="#edd6a8" d="M144 480h16v4h-16z"/>
       <path fill="#6b4a2a" d="M160 480h8v4h-8zM832 480h8v4h-8z"/>
@@ -1006,6 +1167,6 @@ export default function PixelEnvelope({
       <path fill="#f3e0b6" d="M832 844h8v4h-8z"/>
       <path fill="#6b4a2a" d="M840 844h24v4h-24zM136 848h728v4h-728zM136 852h728v4h-728z"/>
       </svg>
-    </div>
-  );
+        </motion.div>
+    );
 }
