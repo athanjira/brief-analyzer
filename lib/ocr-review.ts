@@ -57,7 +57,7 @@ export function applyOcrReview(
 
         reasons.push({
             field,
-            message: `Low OCR confidence for "${unclear.join('", "')}" — check the original photo.`,
+            message: `These words may have been read wrong: "${unclear.join('", "')}". Please compare them with your original file.`
         });
         changed = true;
     }
