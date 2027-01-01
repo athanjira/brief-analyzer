@@ -10,7 +10,8 @@ function tokenize(text: string): string[] {
 }
 
 /**
- * Marks fields whose source contains a word the OCR read with low confidence.
+ * Marks fields whose source contains a word the OCR read with low confidence
+ * in every occurrence. A word read confidently anywhere is not flagged.
  */
 export function applyOcrReview(
     result: LetterResult,
@@ -19,12 +20,12 @@ export function applyOcrReview(
 ): LetterResult {
     if (!result.data || words.length === 0) return result;
 
-    const minConfidence = new Map<string, number>();
+    const maxConfidence = new Map<string, number>();
     for (const word of words) {
         for (const token of tokenize(word.text)) {
-            const previous = minConfidence.get(token);
-            if (previous === undefined || word.confidence < previous) {
-                minConfidence.set(token, word.confidence);
+            const previous = maxConfidence.get(token);
+            if (previous === undefined || word.confidence > previous) {
+                maxConfidence.set(token, word.confidence);
             }
         }
     }
@@ -42,7 +43,7 @@ export function applyOcrReview(
 
         const unclear: string[] = [];
         for (const token of tokenize(source)) {
-            const confidence = minConfidence.get(token);
+            const confidence = maxConfidence.get(token);
             if (
                 confidence !== undefined &&
                 confidence < threshold &&

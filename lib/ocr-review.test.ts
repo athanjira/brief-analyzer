@@ -83,6 +83,88 @@ describe("applyOcrReview", () => {
         expect(result).toBe(base);
     });
 
+    it("does not flag a field when a blurry token elsewhere has a crisp occurrence", () => {
+        const base = makeResult({
+            sources: {
+                ...makeResult().sources,
+                summary: "AOK Musterstadt fordert die 84,20 €",
+            },
+            data: {
+                ...makeResult().data!,
+                summary: "AOK Musterstadt fordert die 84,20 €",
+            },
+        });
+
+        const result = applyOcrReview(base, [
+            { text: "die", confidence: 40 },
+            { text: "die", confidence: 95 },
+            { text: "AOK", confidence: 95 },
+            { text: "Musterstadt", confidence: 95 },
+            { text: "fordert", confidence: 95 },
+            { text: "84,20", confidence: 95 },
+            { text: "€", confidence: 95 },
+        ]);
+
+        expect(result.reasons.some((reason) => reason.field === "summary")).toBe(false);
+    });
+
+    it("flags a field when the only occurrence of a token is blurry", () => {
+        const base = makeResult({
+            sources: {
+                ...makeResult().sources,
+                summary: "AOK Musterstadt fordert die 84,20 €",
+            },
+            data: {
+                ...makeResult().data!,
+                summary: "AOK Musterstadt fordert die 84,20 €",
+            },
+        });
+
+        const result = applyOcrReview(base, [
+            { text: "die", confidence: 40 },
+            { text: "AOK", confidence: 95 },
+            { text: "Musterstadt", confidence: 95 },
+            { text: "fordert", confidence: 95 },
+            { text: "84,20", confidence: 95 },
+            { text: "€", confidence: 95 },
+        ]);
+
+        expect(result.status).toBe("need_review");
+        expect(result.reasons.some((reason) => reason.field === "summary")).toBe(true);
+    });
+
+    it("does not flag two matches when one of them is crisp", () => {
+        const base = makeResult({
+            sources: {
+                ...makeResult().sources,
+                summary: "AOK Musterstadt fordert die 84,20 €",
+            },
+            data: {
+                ...makeResult().data!,
+                summary: "AOK Musterstadt fordert die 84,20 €",
+            },
+        });
+
+        const result = applyOcrReview(base, [
+            // First match: blurry "die".
+            { text: "die", confidence: 35 },
+            { text: "AOK", confidence: 95 },
+            { text: "Musterstadt", confidence: 95 },
+            { text: "fordert", confidence: 95 },
+            { text: "84,20", confidence: 95 },
+            { text: "€", confidence: 95 },
+            // Second match: same source with a crisp "die".
+            { text: "die", confidence: 92 },
+            { text: "AOK", confidence: 95 },
+            { text: "Musterstadt", confidence: 95 },
+            { text: "fordert", confidence: 95 },
+            { text: "84,20", confidence: 95 },
+            { text: "€", confidence: 95 },
+        ]);
+
+        expect(result.reasons.some((reason) => reason.field === "summary")).toBe(false);
+    });
+
     it("does not add a duplicate reason for a field already needing review", () => {
         const base = makeResult({
             status: "need_review",
