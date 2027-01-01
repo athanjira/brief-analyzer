@@ -27,6 +27,7 @@ type LastInput =
 export default function Home() {
     const [requestState, setRequestState] = useState<RequestState>({ status: "ready" });
     const [letterText, setLetterText] = useState("");
+    const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
     const [lastInput, setLastInput] = useState<LastInput | null>(null);
     const [sourceLayout, setSourceLayout] = useState<PageLayout[] | null>(null);
     const abortRef = useRef<AbortController | null>(null);
@@ -207,6 +208,7 @@ export default function Home() {
         const extractionFailed = requestState.status === "done" && requestState.result.data === null;
         setRequestState({ status: "ready" });
         setLastInput(null);
+        setSelectedFiles([]);
         setSourceLayout(null);
         if (!extractionFailed) setLetterText("");
     };
@@ -294,6 +296,7 @@ export default function Home() {
                             onRetry={() => {
                                 if (isInputError) {
                                     setLastInput(null);
+                                    setSelectedFiles([]);
                                     setRequestState({ status: "ready" });
                                     return;
                                 }
@@ -326,6 +329,8 @@ export default function Home() {
                             onSubmitText={handleSubmitLetter}
                             onSubmitPdf={handleSubmitPdf}
                             onSubmitImages={handleSubmitImage}
+                            selectedFiles={selectedFiles}
+                            onSelectedFilesChange={setSelectedFiles}
                             isLoading={false}
                             initialValue={letterText}
                         />

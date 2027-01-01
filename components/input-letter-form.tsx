@@ -8,6 +8,8 @@ interface InputLetterFormProps {
     onSubmitText: (letterText: string) => void;
     onSubmitPdf: (file: File) => void;
     onSubmitImages: (files: File[]) => void;
+    selectedFiles: File[];
+    onSelectedFilesChange: (files: File[]) => void;
     isLoading: boolean;
     initialValue?: string;
 }
@@ -93,11 +95,12 @@ export function InputLetterForm({
     onSubmitText,
     onSubmitPdf,
     onSubmitImages,
+    selectedFiles,
+    onSelectedFilesChange,
     isLoading,
     initialValue = "",
 }: InputLetterFormProps) {
     const [letterText, setLetterText] = useState(initialValue);
-    const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
     const [isDragging, setIsDragging] = useState(false);
     const [isPasteExpanded, setIsPasteExpanded] = useState(false);
     const [textTouched, setTextTouched] = useState(false);
@@ -151,7 +154,7 @@ export function InputLetterForm({
         setPasteError(null);
         setLetterText(value);
         if (value && selectedFiles.length > 0) {
-            setSelectedFiles([]);
+            onSelectedFilesChange([]);
             setIsPasteExpanded(false);
             if (fileInputRef.current) fileInputRef.current.value = "";
         }
@@ -160,7 +163,7 @@ export function InputLetterForm({
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(e.target.files ?? []);
         if (files.length > 0) setLetterText("");
-        setSelectedFiles(files);
+        onSelectedFilesChange(files);
         setIsPasteExpanded(false);
     };
 
@@ -183,19 +186,17 @@ export function InputLetterForm({
 
     const handleRemoveFile = (index?: number) => {
         if (index === undefined) {
-            setSelectedFiles([]);
+            onSelectedFilesChange([]);
             setIsPasteExpanded(false);
             if (fileInputRef.current) fileInputRef.current.value = "";
             return;
         }
-        setSelectedFiles((current) => {
-            const next = current.filter((_, currentIndex) => currentIndex !== index);
-            if (next.length === 0) {
-                setIsPasteExpanded(false);
-                if (fileInputRef.current) fileInputRef.current.value = "";
-            }
-            return next;
-        });
+        const next = selectedFiles.filter((_, currentIndex) => currentIndex !== index);
+        if (next.length === 0) {
+            setIsPasteExpanded(false);
+            if (fileInputRef.current) fileInputRef.current.value = "";
+        }
+        onSelectedFilesChange(next);
     };
 
     const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
@@ -204,7 +205,7 @@ export function InputLetterForm({
         const files = Array.from(e.dataTransfer.files ?? []);
         if (files.length > 0) {
             setLetterText("");
-            setSelectedFiles(files);
+            onSelectedFilesChange(files);
             setIsPasteExpanded(false);
         }
     };

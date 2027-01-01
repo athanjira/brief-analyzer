@@ -49,3 +49,23 @@ test("stopping an in-flight extraction cancels it without showing an error", asy
 
     release();
 });
+
+test("stopping photo extraction keeps the selected file on the form", async ({ page }) => {
+    await setupMockExtract(page);
+
+    await gotoApp(page);
+    await page.locator("#letter-file").setInputFiles("test-data/termin.jpg");
+    await expect(page.getByText("File selected — ready to analyze")).toBeVisible();
+
+    await page.getByRole("button", { name: "Analyze Letter" }).click();
+    await expect(page.getByRole("status")).toBeVisible();
+    await page.getByRole("button", { name: "Stop" }).click();
+
+    await expect(page.getByRole("status")).toHaveCount(0);
+    await expect(page.getByText("termin.jpg")).toBeVisible();
+    await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+    await expect(page.getByText("File selected — ready to analyze")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Analyze Letter" })).toBeEnabled();
+    await expect(page.locator("#letter-textarea")).toHaveCount(0);
+    await expect(errorAlert(page)).toHaveCount(0);
+});
