@@ -6,6 +6,7 @@ import PixelLoader from "@/components/pixel-loader";
 import { InputLetterForm } from "@/components/input-letter-form";
 import { LetterResultComponent } from "@/components/letter-result";
 import { ErrorDisplay } from "@/components/error-display";
+import type { PageLayout } from "@/lib/layout";
 import { PdfError, extractPdfText } from "@/lib/pdf";
 import { OcrError, extractImageText, type OcrWord } from "@/lib/ocr";
 import { isInputErrorCode } from "@/lib/input-errors";
@@ -27,6 +28,7 @@ export default function Home() {
     const [requestState, setRequestState] = useState<RequestState>({ status: "ready" });
     const [letterText, setLetterText] = useState("");
     const [lastInput, setLastInput] = useState<LastInput | null>(null);
+    const [sourceLayout, setSourceLayout] = useState<PageLayout[] | null>(null);
     const abortRef = useRef<AbortController | null>(null);
 
     const runExtraction = async (
@@ -89,6 +91,7 @@ export default function Home() {
 
     const handleSubmitLetter = async (text: string) => {
         setLastInput({ source: "text", text });
+        setSourceLayout(null);
         setLetterText(text);
         const controller = new AbortController();
         abortRef.current = controller;
@@ -97,12 +100,13 @@ export default function Home() {
 
     const handleSubmitPdf = async (file: File) => {
         setLastInput({ source: "pdf", file });
+        setSourceLayout(null);
         const controller = new AbortController();
         abortRef.current = controller;
         setRequestState({ status: "processing", message: "Reading PDF..." });
 
         try {
-            const { text, words } = await extractPdfText(file, {
+            const { text, words, layouts } = await extractPdfText(file, {
                 signal: controller.signal,
                 onProgress: (page, pageCount, ocrProgress) =>
                     setRequestState({
@@ -115,6 +119,7 @@ export default function Home() {
             });
             if (controller.signal.aborted) return;
             setLetterText(text);
+            setSourceLayout(layouts);
             await runExtraction(text, controller, words);
         } catch (error) {
             if (
@@ -140,12 +145,13 @@ export default function Home() {
 
     const handleSubmitImage = async (file: File) => {
         setLastInput({ source: "image", file });
+        setSourceLayout(null);
         const controller = new AbortController();
         abortRef.current = controller;
         setRequestState({ status: "processing", message: "Reading photo…" });
 
         try {
-            const { text, words } = await extractImageText(file, {
+            const { text, words, layout } = await extractImageText(file, {
                 signal: controller.signal,
                 onProgress: (progress) => {
                     if (controller.signal.aborted) return;
@@ -157,6 +163,7 @@ export default function Home() {
             });
             if (controller.signal.aborted) return;
             setLetterText(text);
+            setSourceLayout([layout]);
             await runExtraction(text, controller, words);
         } catch (error) {
             if (
@@ -192,6 +199,7 @@ export default function Home() {
         const extractionFailed = requestState.status === "done" && requestState.result.data === null;
         setRequestState({ status: "ready" });
         setLastInput(null);
+        setSourceLayout(null);
         if (!extractionFailed) setLetterText("");
     };
 
@@ -221,6 +229,10 @@ export default function Home() {
 
     const isInputError =
         requestState.status === "error" && isInputErrorCode(requestState.code || "API_ERROR");
+    const originalFile =
+        lastInput && lastInput.source !== "text" ? lastInput.file : null;
+    const originalFileType =
+        lastInput && lastInput.source !== "text" ? lastInput.source : undefined;
 
     return (
         <div className="flex min-h-screen flex-col bg-[#DCE5EE] font-sans text-zinc-900">
@@ -314,6 +326,9 @@ export default function Home() {
                         <LetterResultComponent
                             result={requestState.result}
                             originalLetterText={letterText}
+                            originalFile={originalFile}
+                            originalFileType={originalFileType}
+                            sourceLayout={sourceLayout}
                             onStartAgain={handleStartAgain}
                             onUpdateField={handleUpdateField}
                         />

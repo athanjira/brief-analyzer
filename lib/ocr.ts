@@ -1,3 +1,4 @@
+import { buildPageLayout, type PageLayout, type Rect } from "./layout";
 import { type OcrErrorCode } from "./ocr-errors";
 import {
     MAX_FILE_BYTES,
@@ -27,12 +28,14 @@ export class OcrError extends Error {
 export interface OcrWord {
     text: string;
     confidence: number;
+    rect?: Rect;
 }
 
 export interface OcrResult {
     text: string;
     words: OcrWord[];
     confidence: number;
+    layout: PageLayout;
 }
 
 export interface OcrOptions {
@@ -114,7 +117,7 @@ async function loadTesseract(): Promise<TesseractModule> {
     return (mod as unknown as { default?: TesseractModule }).default ?? mod;
 }
 
-function collectWords(page: TesseractPage): OcrWord[] {
+function collectWords(page: TesseractPage, width: number, height: number): OcrWord[] {
     const words: OcrWord[] = [];
 
     for (const block of page.blocks ?? []) {
@@ -123,7 +126,26 @@ function collectWords(page: TesseractPage): OcrWord[] {
                 for (const word of line.words ?? []) {
                     const text = word.text.trim();
                     if (!text || typeof word.confidence !== "number") continue;
-                    words.push({ text, confidence: word.confidence });
+
+                    const bbox = word.bbox;
+                    let rect: Rect | undefined;
+                    if (
+                        bbox &&
+                        width > 0 &&
+                        height > 0 &&
+                        typeof bbox.x0 === "number" &&
+                        typeof bbox.y0 === "number" &&
+                        typeof bbox.x1 === "number" &&
+                        typeof bbox.y1 === "number"
+                    ) {
+                        const x = Math.max(0, Math.min(1, bbox.x0 / width));
+                        const y = Math.max(0, Math.min(1, bbox.y0 / height));
+                        const right = Math.max(0, Math.min(1, bbox.x1 / width));
+                        const bottom = Math.max(0, Math.min(1, bbox.y1 / height));
+                        rect = { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) };
+                    }
+
+                    words.push({ text, confidence: word.confidence, rect });
                 }
             }
         }
@@ -208,10 +230,18 @@ export async function createOcrSession(signal?: AbortSignal): Promise<OcrSession
                 const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
                 signal?.throwIfAborted();
                 const text = cleanOcrText(data.text ?? "");
-                const words = collectWords(data);
+                const words = collectWords(data, canvas.width, canvas.height);
                 const confidence =
                     words.length > 0 ? meanWordConfidence(words) : data.confidence ?? 0;
-                return { text, words, confidence };
+                const layout = buildPageLayout(
+                    text,
+                    words.flatMap((word) =>
+                        word.rect
+                            ? [{ text: word.text, rect: word.rect, confidence: word.confidence }]
+                            : [],
+                    ),
+                );
+                return { text, words, confidence, layout };
             } finally {
                 progressListener = undefined;
             }
@@ -246,7 +276,8 @@ export async function extractImageText(file: File, options: OcrOptions = {}): Pr
         session = await createOcrSession(signal);
         signal?.throwIfAborted();
 
-        const { text, words, confidence } = await session.recognize(canvas, { onProgress });
+        const result = await session.recognize(canvas, { onProgress });
+        const { text, confidence } = result;
         signal?.throwIfAborted();
 
         const qualityIssue = getOcrQualityIssue(text, confidence);
@@ -264,7 +295,7 @@ export async function extractImageText(file: File, options: OcrOptions = {}): Pr
             );
         }
 
-        return { text, words, confidence };
+        return result;
     } catch (error) {
         if (signal?.aborted) {
             throw signal.reason ?? error;

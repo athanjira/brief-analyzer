@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import { buildPageLayout, type LayoutWord, type PageLayout } from "./layout";
 import {
     MAX_FILE_BYTES,
     MAX_IMAGE_DIMENSION,
@@ -39,6 +40,8 @@ interface TextFragment {
     str: string;
     transform?: number[];
     hasEOL?: boolean;
+    width?: number;
+    height?: number;
 }
 
 /**
@@ -84,6 +87,7 @@ export interface PdfTextResult {
     pages: string[];
     pageCount: number;
     words: OcrWord[];
+    layouts: PageLayout[];
 }
 
 async function renderPageToCanvas(
@@ -175,6 +179,7 @@ export async function extractPdfText(
         }
 
         const pages: string[] = [];
+        const layouts: PageLayout[] = [];
         const ocrWords: OcrWord[] = [];
         let textPageCount = 0;
 
@@ -187,14 +192,47 @@ export async function extractPdfText(
                 const content = await page.getTextContent();
                 const items = content.items.flatMap((item) =>
                     "str" in item
-                        ? [{ str: item.str, transform: item.transform, hasEOL: item.hasEOL }]
+                        ? [
+                              {
+                                  str: item.str,
+                                  transform: item.transform,
+                                  hasEOL: item.hasEOL,
+                                  width: item.width,
+                                  height: item.height,
+                              },
+                          ]
                         : [],
                 );
                 const pageText = buildPageText(items);
                 const pageRealChars = pageText.replace(/\s+/g, "").length;
 
                 if (pageRealChars >= MIN_PAGE_CHARS) {
+                    const viewport = page.getViewport({ scale: 1 });
+                    const pageWords: LayoutWord[] = [];
+                    for (const item of items) {
+                        const itemText = item.str.replace(/\s+/g, " ").trim();
+                        if (!itemText || !item.transform) continue;
+                        const [vx, vy] = viewport.convertToViewportPoint(
+                            item.transform[4],
+                            item.transform[5],
+                        );
+                        const width = item.width ?? 0;
+                        const height =
+                            item.height ??
+                            Math.hypot(item.transform[2] ?? 0, item.transform[3] ?? 0);
+                        if (width <= 0 || height <= 0) continue;
+                        pageWords.push({
+                            text: itemText,
+                            rect: {
+                                x: vx / viewport.width,
+                                y: (vy - height) / viewport.height,
+                                width: width / viewport.width,
+                                height: height / viewport.height,
+                            },
+                        });
+                    }
                     pages.push(pageText);
+                    layouts.push(buildPageLayout(pageText, pageWords));
                     textPageCount++;
                     continue;
                 }
@@ -222,6 +260,7 @@ export async function extractPdfText(
                     }
 
                     pages.push(result.text);
+                    layouts.push(result.layout);
                     ocrWords.push(...result.words);
                 } finally {
                     canvas.width = 0;
@@ -267,7 +306,7 @@ export async function extractPdfText(
             );
         }
 
-        return { text, pages, pageCount, words: ocrWords };
+        return { text, pages, pageCount, words: ocrWords, layouts };
     } catch (error) {
         if (signal?.aborted) {
             throw signal.reason ?? error;
@@ -293,7 +332,7 @@ type PdfjsModule = typeof import("pdfjs-dist");
 
 let pdfjsPromise: Promise<PdfjsModule> | null = null;
 
-function loadPdfjs(): Promise<PdfjsModule> {
+export function loadPdfjs(): Promise<PdfjsModule> {
     if (!pdfjsPromise) {
         pdfjsPromise = import("pdfjs-dist").then((pdfjs) => {
             if (typeof window !== "undefined") {

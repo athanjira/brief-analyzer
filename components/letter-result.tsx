@@ -1,14 +1,23 @@
 "use client";
 
 import { format, isValid, parseISO } from "date-fns";
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { validateField } from "@/lib/field-validation";
-import type { LetterResult, LetterField, Letter, Sources } from "@/lib/schema";
+import {
+    findSourceMarkers,
+    type PageLayout,
+    type SourceMarker,
+} from "@/lib/layout";
+import { loadPdfjs } from "@/lib/pdf";
+import { GROUNDED_FIELDS, type LetterResult, type LetterField, type Letter, type Sources } from "@/lib/schema";
 import { LetterHighlighter } from "./letter-highlighter";
 
 interface LetterResultProps {
     result: LetterResult;
     originalLetterText: string;
+    originalFile?: File | null;
+    originalFileType?: "pdf" | "image";
+    sourceLayout?: PageLayout[] | null;
     onStartAgain: () => void;
     onUpdateField: (field: keyof Letter, value: string | number | null) => void;
 }
@@ -148,9 +157,80 @@ function EditableField({ field, initialValue, isLongText, onVerify }: EditableFi
     );
 }
 
+interface MarkerOverlayProps {
+    pageIndex: number;
+    markersByField: Partial<Record<LetterField, SourceMarker[]>>;
+    activeField: LetterField | null;
+    onHover: (field: LetterField | null) => void;
+    onFocus: (field: LetterField | null) => void;
+    onClick: (field: LetterField) => void;
+}
+
+function MarkerOverlay({
+    pageIndex,
+    markersByField,
+    activeField,
+    onHover,
+    onFocus,
+    onClick,
+}: MarkerOverlayProps) {
+    const labelledFields = new Set<LetterField>();
+
+    return (
+        <div className="pointer-events-none absolute inset-0">
+            {GROUNDED_FIELDS.map((field) =>
+                (markersByField[field] ?? []).map((marker, index) => {
+                    if (marker.page !== pageIndex) return null;
+                    const isActive = activeField === field;
+                    const showLabel = isActive && !labelledFields.has(field);
+                    if (isActive) labelledFields.add(field);
+
+                    return (
+                        <button
+                            key={`${field}-${marker.page}-${index}`}
+                            type="button"
+                            data-field={field}
+                            tabIndex={0}
+                            aria-label={`Highlight ${FIELD_LABELS[field]}`}
+                            onMouseEnter={() => onHover(field)}
+                            onMouseLeave={() => onHover(null)}
+                            onFocus={() => onFocus(field)}
+                            onBlur={() => onFocus(null)}
+                            onClick={() => onClick(field)}
+                            style={{
+                                left: `${marker.rect.x * 100}%`,
+                                top: `${marker.rect.y * 100}%`,
+                                width: `${marker.rect.width * 100}%`,
+                                height: `${marker.rect.height * 100}%`,
+                            }}
+                            className={
+                                "pointer-events-auto absolute cursor-pointer border-0 p-0 outline-none " +
+                                (isActive
+                                    ? "bg-[#E8B85C]/50 shadow-[0_0_0_3px_#1F4E8C]"
+                                    : activeField !== null
+                                      ? "bg-transparent"
+                                      : "bg-[#FBE7B5]/45")
+                            }
+                        >
+                            {showLabel && (
+                                <span className="pointer-events-none absolute bottom-full left-0 mb-1 whitespace-nowrap bg-[#1F4E8C] px-1.5 py-0.5 font-heading text-[10px] uppercase tracking-wide text-white">
+                                    {FIELD_LABELS[field]}
+                                </span>
+                            )}
+                        </button>
+                    );
+                }),
+            )}
+        </div>
+    );
+}
+
 export function LetterResultComponent({
     result,
     originalLetterText,
+    originalFile = null,
+    originalFileType,
+    sourceLayout = null,
     onStartAgain,
     onUpdateField,
 }: LetterResultProps) {
@@ -158,11 +238,93 @@ export function LetterResultComponent({
     const [hover, setHover] = useState<Selection | null>(null);
     const [focus, setFocus] = useState<Selection | null>(null);
     const [pinned, setPinned] = useState<Selection | null>(null);
+    const [pdfPageUrls, setPdfPageUrls] = useState<string[]>([]);
+    const originalFileUrl = useMemo(() => {
+        if (typeof window === "undefined" || !originalFile) return null;
+        return URL.createObjectURL(originalFile);
+    }, [originalFile]);
     const letterBoxRef = useRef<HTMLDivElement>(null);
+    const fileViewerRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        return () => {
+            if (originalFileUrl) URL.revokeObjectURL(originalFileUrl);
+        };
+    }, [originalFileUrl]);
+
+    useEffect(() => {
+        if (!originalFile || originalFileType !== "pdf") return;
+
+        let cancelled = false;
+        let loadingTask: ReturnType<
+            Awaited<ReturnType<typeof loadPdfjs>>["getDocument"]
+        > | null = null;
+        const urls: string[] = [];
+
+        void (async () => {
+            try {
+                const pdfjs = await loadPdfjs();
+                loadingTask = pdfjs.getDocument({
+                    data: new Uint8Array(await originalFile.arrayBuffer()),
+                });
+                const pdf = await loadingTask.promise;
+                const nextUrls: string[] = [];
+
+                for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+                    if (cancelled) return;
+                    const page = await pdf.getPage(pageNumber);
+                    const baseViewport = page.getViewport({ scale: 1 });
+                    const scale = Math.min(2, 1000 / Math.max(1, baseViewport.width));
+                    const viewport = page.getViewport({ scale });
+                    const canvas = document.createElement("canvas");
+                    canvas.width = Math.max(1, Math.floor(viewport.width));
+                    canvas.height = Math.max(1, Math.floor(viewport.height));
+                    const context = canvas.getContext("2d");
+                    if (!context) throw new Error("Canvas unavailable");
+                    context.fillStyle = "#ffffff";
+                    context.fillRect(0, 0, canvas.width, canvas.height);
+                    await page.render({ canvas, viewport }).promise;
+                    page.cleanup();
+
+                    const blob = await new Promise<Blob | null>((resolve) =>
+                        canvas.toBlob(resolve, "image/png"),
+                    );
+                    canvas.width = 0;
+                    canvas.height = 0;
+                    if (blob && !cancelled) {
+                        const url = URL.createObjectURL(blob);
+                        urls.push(url);
+                        nextUrls.push(url);
+                    }
+                }
+
+                if (!cancelled) setPdfPageUrls(nextUrls);
+            } catch {
+                if (!cancelled) setPdfPageUrls([]);
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+            urls.forEach((url) => URL.revokeObjectURL(url));
+            void loadingTask?.destroy().catch(() => undefined);
+        };
+    }, [originalFile, originalFileType]);
 
     const editableData: Letter = result.data ?? EMPTY_LETTER;
     const sources: Sources = result.sources ?? EMPTY_SOURCES;
     const unverifiedSet = new Set<LetterField>(result.unverified ?? []);
+    const markersByField = useMemo(() => {
+        const markers: Partial<Record<LetterField, SourceMarker[]>> = {};
+        if (!sourceLayout) return markers;
+        for (const field of GROUNDED_FIELDS) {
+            const source = sources[field]?.trim();
+            if (!source) continue;
+            const found = findSourceMarkers(sourceLayout, source);
+            if (found.length > 0) markers[field] = found;
+        }
+        return markers;
+    }, [sourceLayout, sources]);
 
     const reasonMap = new Map<string, string>();
     const generalReasons: string[] = [];
@@ -193,13 +355,15 @@ export function LetterResultComponent({
     };
 
     function scrollToHighlight(field: LetterField) {
-        const box = letterBoxRef.current;
-        if (!box) return;
-        const el = box.querySelector(`[data-field="${field}"]`);
-        if (!el) return;
-        const boxRect = box.getBoundingClientRect();
-        const elRect = (el as HTMLElement).getBoundingClientRect();
-        box.scrollTop += elRect.top - boxRect.top - boxRect.height / 2 + elRect.height / 2;
+        for (const box of [letterBoxRef.current, fileViewerRef.current]) {
+            if (!box) continue;
+            const el = box.querySelector(`[data-field="${field}"]`);
+            if (!el) continue;
+            const boxRect = box.getBoundingClientRect();
+            const elRect = (el as HTMLElement).getBoundingClientRect();
+            box.scrollTop += elRect.top - boxRect.top - boxRect.height / 2 + elRect.height / 2;
+            return;
+        }
     }
 
     const handleCardClick = (field: LetterField) => {
@@ -371,16 +535,87 @@ export function LetterResultComponent({
             {/* Original Letter Viewer */}
             <section className="flex flex-col gap-2">
                 <h3 className="font-heading text-sm font-normal uppercase tracking-wide text-[#0F1F38]">Original Letter</h3>
-                <LetterHighlighter
-                    letterText={originalLetterText}
-                    sources={sources}
-                    activeField={activeField}
-                    activeLabel={activeField ? FIELD_LABELS[activeField] : null}
-                    boxRef={letterBoxRef}
-                    onHover={(field) => setHover(field ? { field, via: "highlight" } : null)}
-                    onFocus={(field) => setFocus(field ? { field, via: "highlight" } : null)}
-                    onClick={handleHighlightClick}
-                />
+                {originalFileUrl && originalFile && sourceLayout && sourceLayout.length > 0 ? (
+                    <div className="flex flex-col gap-2">
+                        <p className="truncate text-xs text-zinc-600">{originalFile.name}</p>
+                        {originalFileType === "image" ? (
+                            <div ref={fileViewerRef} className="max-h-96 overflow-y-auto">
+                                <div className="relative w-full border-2 border-[#0F1F38] bg-[#FFFDF7]">
+                                    {/* Blob preview of the user's local file. */}
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                        src={originalFileUrl}
+                                        alt={`Original photo: ${originalFile.name}`}
+                                        className="block h-auto w-full"
+                                    />
+                                    <MarkerOverlay
+                                        pageIndex={0}
+                                        markersByField={markersByField}
+                                        activeField={activeField}
+                                        onHover={(field) =>
+                                            setHover(field ? { field, via: "highlight" } : null)
+                                        }
+                                        onFocus={(field) =>
+                                            setFocus(field ? { field, via: "highlight" } : null)
+                                        }
+                                        onClick={handleHighlightClick}
+                                    />
+                                </div>
+                            </div>
+                        ) : (
+                            <div
+                                ref={fileViewerRef}
+                                className="flex max-h-96 flex-col gap-4 overflow-y-auto"
+                            >
+                                {pdfPageUrls.length === 0 ? (
+                                    <p className="text-xs text-zinc-600">Loading PDF preview…</p>
+                                ) : (
+                                    pdfPageUrls.map((url, index) => (
+                                        <div
+                                            key={url}
+                                            className="relative w-full border-2 border-[#0F1F38] bg-[#FFFDF7]"
+                                        >
+                                            {/* Rendered PDF page preview. */}
+                                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                                            <img
+                                                src={url}
+                                                alt={`Original PDF: ${originalFile.name} page ${index + 1}`}
+                                                className="block h-auto w-full"
+                                            />
+                                            <MarkerOverlay
+                                                pageIndex={index}
+                                                markersByField={markersByField}
+                                                activeField={activeField}
+                                                onHover={(field) =>
+                                                    setHover(
+                                                        field ? { field, via: "highlight" } : null,
+                                                    )
+                                                }
+                                                onFocus={(field) =>
+                                                    setFocus(
+                                                        field ? { field, via: "highlight" } : null,
+                                                    )
+                                                }
+                                                onClick={handleHighlightClick}
+                                            />
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        )}
+                    </div>
+                ) : (
+                    <LetterHighlighter
+                        letterText={originalLetterText}
+                        sources={sources}
+                        activeField={activeField}
+                        activeLabel={activeField ? FIELD_LABELS[activeField] : null}
+                        boxRef={letterBoxRef}
+                        onHover={(field) => setHover(field ? { field, via: "highlight" } : null)}
+                        onFocus={(field) => setFocus(field ? { field, via: "highlight" } : null)}
+                        onClick={handleHighlightClick}
+                    />
+                )}
             </section>
 
             {/* Detailed Fields */}

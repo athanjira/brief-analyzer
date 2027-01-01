@@ -1,6 +1,7 @@
 "use client";
 
 import type { RefObject } from "react";
+import { buildSourceRegex } from "@/lib/layout";
 import { GROUNDED_FIELDS, type LetterField, type Sources } from "@/lib/schema";
 
 interface LetterHighlighterProps {
@@ -12,17 +13,6 @@ interface LetterHighlighterProps {
     onHover: (field: LetterField | null) => void;
     onFocus: (field: LetterField | null) => void;
     onClick: (field: LetterField) => void;
-}
-
-function escapeRegex(value: string): string {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function buildSourceRegex(source: string): RegExp {
-    const words = source.split(/\s+/).filter(Boolean).map(escapeRegex);
-    const before = "(?<![\\p{L}\\p{N}])";
-    const after = "(?![\\p{L}\\p{N}])";
-    return new RegExp(before + words.join("\\s+") + after, "giu");
 }
 
 interface Match {

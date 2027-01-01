@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { gotoApp, RESULT_STATUS, setupMockExtract } from "./helpers";
+import { mockLetterResult } from "../lib/mock-result";
+import { fulfillJson, gotoApp, RESULT_STATUS, setupMockExtract } from "./helpers";
 
 test.describe("PDF path", () => {
     test("extracts text from a text PDF and renders the result", async ({ page }) => {
@@ -17,6 +18,42 @@ test.describe("PDF path", () => {
 
         await expect(page.getByText(RESULT_STATUS, { exact: true })).toBeVisible();
         await expect(page.getByRole("status")).toHaveCount(0);
+        await expect(
+            page.getByRole("img", { name: "Original PDF: zahlungserinnerung.pdf page 1" }),
+        ).toHaveAttribute("src", /^blob:/);
+        await expect(page.locator(".whitespace-pre-wrap")).toHaveCount(0);
+    });
+
+    test("highlights source fields on the rendered original PDF", async ({ page }) => {
+        const base = mockLetterResult();
+        await setupMockExtract(page, async (route) => {
+            await fulfillJson(route, {
+                ...base,
+                sources: {
+                    ...base.sources,
+                    sender: "Beispiel GmbH",
+                    senderAddress: "Musterstraße 1 · 00000 Musterstadt",
+                    amount: "84,50 EUR",
+                    referenceNumber: "MUSTER-2026-0042",
+                },
+            });
+        });
+
+        await gotoApp(page);
+        await page.locator("#letter-file").setInputFiles("test-data/zahlungserinnerung.pdf");
+        await page.getByRole("button", { name: "Analyze Letter" }).click();
+
+        await expect(page.getByText(RESULT_STATUS, { exact: true })).toBeVisible();
+        await expect(
+            page.getByRole("img", { name: "Original PDF: zahlungserinnerung.pdf page 1" }),
+        ).toBeVisible();
+
+        const senderMarker = page.locator('button[data-field="sender"]');
+        await expect(senderMarker.first()).toBeVisible();
+        await expect(page.locator('button[data-field="amount"]').first()).toBeVisible();
+
+        await page.locator("button", { hasText: "Stadtwerke Musterstadt GmbH" }).click();
+        await expect(senderMarker.first().getByText("Sender", { exact: true })).toBeVisible();
     });
 
     test("OCRs a scanned PDF locally, sends the extracted text and renders the result", async ({
