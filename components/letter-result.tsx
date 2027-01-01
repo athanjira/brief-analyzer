@@ -4,6 +4,7 @@ import { format, isValid, parseISO } from "date-fns";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { validateField } from "@/lib/field-validation";
 import {
+    buildSourceRegex,
     findSourceMarkers,
     type PageLayout,
     type SourceMarker,
@@ -386,9 +387,15 @@ export function LetterResultComponent({
     const renderFieldRow = (field: LetterField) => {
         const value = editableData[field];
         const reviewNote = reasonMap.get(field);
-        const hasSource = (sources[field]?.trim() ?? "") !== "";
+        const source = sources[field]?.trim() ?? "";
+        const hasSource = source !== "";
         const isUnverified = unverifiedSet.has(field);
         const isEditable = Boolean(reviewNote) || isUnverified;
+        const sourceLocatable =
+            hasSource &&
+            (sourceLayout && sourceLayout.length > 0
+                ? (markersByField[field]?.length ?? 0) > 0
+                : buildSourceRegex(source).test(originalLetterText));
         const isLongText =
             field === "summary" || field === "actionRequired" || field === "senderAddress";
 
@@ -441,7 +448,7 @@ export function LetterResultComponent({
         const cardClasses =
             `${pxClass} p-4 text-left ` +
             (reviewNote || isUnverified ? "bg-[#FDECEC] " : "bg-[#FFFDF7] ") +
-            (hasSource ? "hover:bg-[#DCE5EE] " : "") +
+            (sourceLocatable ? "cursor-pointer hover:bg-[#DCE5EE] " : "") +
             (isEmphasized ? "bg-[#FBE7B5] " : "");
 
         if (isButton) {
@@ -465,10 +472,20 @@ export function LetterResultComponent({
             <div
                 key={field}
                 className={cardClasses}
-                {...(hasSource
+                {...(sourceLocatable
                     ? {
                         onMouseEnter: () => setHover({ field, via: "card" }),
                         onMouseLeave: () => setHover(null),
+                        onClick: (event: React.MouseEvent<HTMLDivElement>) => {
+                            const target = event.target as HTMLElement;
+                            if (
+                                typeof target.closest === "function" &&
+                                target.closest("input, textarea, button, a, label")
+                            ) {
+                                return;
+                            }
+                            handleCardClick(field);
+                        },
                     }
                     : {})}
             >
