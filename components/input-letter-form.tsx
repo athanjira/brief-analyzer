@@ -19,11 +19,16 @@ type FileValidation =
     | { ok: false; message: string };
 
 const PDF_TYPES = ["application/pdf"];
-const IMAGE_TYPES = ["image/jpeg", "image/png"];
-const HEIC_TYPES = ["image/heic", "image/heif"];
+const IMAGE_TYPES = [
+    "image/jpeg",
+    "image/png",
+    "image/heic",
+    "image/heif",
+    "image/heic-sequence",
+    "image/heif-sequence",
+];
 const PDF_EXTENSIONS = [".pdf"];
-const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png"];
-const HEIC_EXTENSIONS = [".heic", ".heif"];
+const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".heic", ".heif"];
 
 function FileStatusIcon({ ok }: { ok: boolean }) {
     if (ok) {
@@ -75,19 +80,12 @@ function validateFile(file: File): FileValidation {
 
     const isPdf = PDF_TYPES.includes(file.type) || hasExtension(file.name, PDF_EXTENSIONS);
     const isImage = IMAGE_TYPES.includes(file.type) || hasExtension(file.name, IMAGE_EXTENSIONS);
-    const isHeic = HEIC_TYPES.includes(file.type) || hasExtension(file.name, HEIC_EXTENSIONS);
 
-    if (isHeic) {
-        return {
-            ok: false,
-            message: "HEIC photos aren't supported yet. Export the photo as JPEG/PNG or upload a PDF.",
-        };
-    }
     if (isPdf) return { ok: true, source: "pdf" };
     if (isImage) return { ok: true, source: "image" };
     return {
         ok: false,
-        message: "Unsupported file type. Upload a PDF or a JPEG/PNG photo.",
+        message: "Unsupported file type. Upload a PDF, JPEG, PNG, or HEIC photo.",
     };
 }
 
@@ -340,7 +338,7 @@ export function InputLetterForm({
                             id="letter-file"
                             type="file"
                             multiple
-                            accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
+                            accept="application/pdf,image/jpeg,image/png,image/heic,image/heif,.pdf,.jpg,.jpeg,.png,.heic,.heif"
                             onChange={handleFileChange}
                             disabled={isLoading}
                             className="sr-only"
@@ -403,7 +401,7 @@ export function InputLetterForm({
                                     Drag &amp; drop a PDF or photos here
                                 </p>
                                 <p className="text-xs text-zinc-600">
-                                    or click to browse — PDF, JPEG, or PNG, up to{" "}
+                                    or click to browse — PDF, JPEG, PNG, or HEIC, up to{" "}
                                     {MAX_FILE_BYTES / (1024 * 1024)} MB each, {MAX_PAGES} pages max
                                 </p>
                             </>

@@ -155,7 +155,7 @@ export default function Home() {
         });
 
         try {
-            const { text, words, layouts } = await extractImagePages(files, {
+            const { text, words, layouts, files: processedFiles } = await extractImagePages(files, {
                 signal: controller.signal,
                 onProgress: (page, pageCount, progress) => {
                     if (controller.signal.aborted) return;
@@ -169,6 +169,7 @@ export default function Home() {
                 },
             });
             if (controller.signal.aborted) return;
+            setLastInput({ source: "image", files: processedFiles });
             setLetterText(text);
             setSourceLayout(layouts);
             await runExtraction(text, controller, words);

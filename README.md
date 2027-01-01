@@ -12,7 +12,7 @@ Try it live at [briefanalyzer.vercel.app](https://briefanalyzer.vercel.app).
 - **Source verification** — every extracted value is checked against the original letter; uploaded PDFs and photos show source markers directly on the file, pasted text highlights matches inline, values without a supporting source are flagged for manual review, and rejected values can be edited inline.
 - **Review workflow** — verified, "check manually", and "needs review" states with reasons for each flagged field.
 - **PDF upload** — upload a PDF (up to 20 MB / 20 pages); selectable text is extracted in the browser with `pdfjs-dist`, and scanned pages are rendered and OCR'd locally with Tesseract.js before the combined text is submitted like pasted text.
-- **Photo OCR** — upload one or more JPEG/PNG photos as pages (up to 20 MB each, 20 pages max); Tesseract.js reads the German text locally in the browser. Unclear photos are rejected with tips, and fields whose source contains low-confidence OCR words are flagged for review.
+- **Photo OCR** — upload one or more JPEG, PNG, or HEIC/HEIF photos as pages (up to 20 MB each, 20 pages max); HEIC photos are converted to JPEG locally in the browser, then Tesseract.js reads the German text locally. Unclear photos are rejected with tips, and fields whose source contains low-confidence OCR words are flagged for review.
 - **Privacy-conscious input** — PDFs and photos are processed locally in the browser, and IBANs are redacted before the letter text is sent to the model.
 - **Clear error handling** — distinct messages for offline/connection problems, timeouts, rate limits (with human-readable wait times), and server errors.
 - **Rate limiting** — per-IP and global daily limits backed by Upstash Redis.
@@ -28,6 +28,7 @@ Try it live at [briefanalyzer.vercel.app](https://briefanalyzer.vercel.app).
 - [Zod](https://zod.dev/) for schema validation
 - [pdf.js](https://mozilla.github.io/pdf.js/) for in-browser PDF text extraction
 - [Tesseract.js](https://tesseract.projectnaptha.com/) for in-browser photo OCR (self-hosted worker, WASM core, and German traineddata)
+- [heic-to](https://github.com/hoppergee/heic-to) for in-browser HEIC/HEIF → JPEG conversion
 - [Vitest](https://vitest.dev/) for unit tests and [Playwright](https://playwright.dev/) for end-to-end tests
 
 ## Getting started

@@ -39,6 +39,28 @@ test.describe("image OCR path", () => {
         expect(markerSource).not.toBe("");
     });
 
+    test("converts a HEIC photo to JPEG and OCRs it", async ({ page }) => {
+        const api = await setupMockExtract(page);
+
+        await gotoApp(page);
+        await page.locator("#letter-file").setInputFiles("test-data/bibliothek.heic");
+        await expect(page.getByText("File selected — ready to analyze")).toBeVisible();
+        await expect(page.getByText(/HEIC photos aren't supported/)).toHaveCount(0);
+
+        await page.getByRole("button", { name: "Analyze Letter" }).click();
+        await expect(page.getByRole("status")).toContainText("Reading your letter...");
+
+        await expect.poll(() => api.requests.length, { timeout: 90_000 }).toBe(1);
+        const letterText = api.requests[0].letterText ?? "";
+        expect(letterText.replace(/\s+/g, "").length).toBeGreaterThan(50);
+
+        await expect(page.getByText(RESULT_STATUS, { exact: true })).toBeVisible();
+        await expect(page.getByRole("status")).toHaveCount(0);
+        await expect(
+            page.getByRole("img", { name: "Original photo: bibliothek.jpg" }),
+        ).toHaveAttribute("src", /^blob:/);
+    });
+
     test("reads multiple photo files as pages and maps markers to the right page", async ({
         page,
     }) => {

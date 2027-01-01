@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { gotoApp, setupMockExtract } from "./helpers";
 
@@ -10,17 +11,21 @@ test.describe("file selection statuses", () => {
         await expect(page.locator("#letter-textarea")).toBeVisible();
 
         await page.locator("#letter-file").setInputFiles([
-            "test-data/termin.jpg",
-            "test-data/bibliothek.heic",
+            {
+                name: "termin.jpg",
+                mimeType: "image/jpeg",
+                buffer: readFileSync("test-data/termin.jpg"),
+            },
+            { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") },
         ]);
 
         // Textarea collapses once files are selected.
         await expect(page.locator("#letter-textarea")).toHaveCount(0);
 
         await expect(page.getByText("termin.jpg")).toBeVisible();
-        await expect(page.getByText("bibliothek.heic")).toBeVisible();
+        await expect(page.getByText("notes.txt")).toBeVisible();
         await expect(page.getByText("Ready", { exact: true })).toBeVisible();
-        await expect(page.getByText(/HEIC photos aren't supported yet/)).toBeVisible();
+        await expect(page.getByText(/Unsupported file type/)).toBeVisible();
         await expect(page.getByText("Fix the highlighted file(s) before analyzing.")).toBeVisible();
 
         const analyzeButton = page.getByRole("button", { name: "Analyze Letter" });
@@ -40,8 +45,8 @@ test.describe("file selection statuses", () => {
         await expect(page.locator("#letter-textarea")).toHaveCount(0);
 
         // Removing the invalid file leaves the valid one ready to submit.
-        await page.getByRole("button", { name: "Remove bibliothek.heic" }).click();
-        await expect(page.getByText(/HEIC photos aren't supported yet/)).toHaveCount(0);
+        await page.getByRole("button", { name: "Remove notes.txt" }).click();
+        await expect(page.getByText(/Unsupported file type/)).toHaveCount(0);
         await expect(page.getByText("File selected — ready to analyze")).toBeVisible();
         await expect(analyzeButton).toBeEnabled();
     });

@@ -1,3 +1,4 @@
+import { convertHeicToJpeg, isHeicFile } from "./heic";
 import { buildPageLayout, type PageLayout, type Rect } from "./layout";
 import { type OcrErrorCode } from "./ocr-errors";
 import {
@@ -261,6 +262,7 @@ export interface OcrPagesResult {
     words: OcrWord[];
     confidence: number;
     layouts: PageLayout[];
+    files: File[];
 }
 
 export async function extractImagePages(
@@ -279,6 +281,7 @@ export async function extractImagePages(
     const pages: string[] = [];
     const words: OcrWord[] = [];
     const layouts: PageLayout[] = [];
+    const processedFiles: File[] = [];
 
     try {
         for (let index = 0; index < files.length; index++) {
@@ -295,18 +298,35 @@ export async function extractImagePages(
                 );
             }
 
-            const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+            let imageFile = file;
+            if (isHeicFile(file)) {
+                try {
+                    imageFile = await convertHeicToJpeg(file);
+                } catch (error) {
+                    if (signal?.aborted) throw signal.reason ?? error;
+                    throw new OcrError(
+                        "INVALID_IMAGE",
+                        multiple
+                            ? `Page ${pageNumber} could not be converted from HEIC`
+                            : "This HEIC photo could not be converted",
+                    );
+                }
+                signal?.throwIfAborted();
+            }
+
+            const header = new Uint8Array(await imageFile.slice(0, 8).arrayBuffer());
             if (!detectImageType(header)) {
                 throw new OcrError(
                     "INVALID_IMAGE",
                     multiple
-                        ? `Page ${pageNumber} is not a valid JPEG or PNG photo`
-                        : "This file is not a valid JPEG or PNG photo",
+                        ? `Page ${pageNumber} is not a valid JPEG, PNG, or HEIC photo`
+                        : "This file is not a valid JPEG, PNG, or HEIC photo",
                 );
             }
 
+            processedFiles.push(imageFile);
             signal?.throwIfAborted();
-            const canvas = await prepareImage(file);
+            const canvas = await prepareImage(imageFile);
             try {
                 signal?.throwIfAborted();
                 onProgress?.(pageNumber, files.length, 0);
@@ -344,7 +364,7 @@ export async function extractImagePages(
             );
         }
 
-        return { text, pages, words, confidence, layouts };
+        return { text, pages, words, confidence, layouts, files: processedFiles };
     } catch (error) {
         if (signal?.aborted) {
             throw signal.reason ?? error;
