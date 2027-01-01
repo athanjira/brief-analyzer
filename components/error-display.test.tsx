@@ -37,4 +37,17 @@ describe("ErrorDisplay", () => {
 
         expect(html).toContain("Couldn&#x27;t Read Photo");
     });
+
+    it("uses the custom retry label when provided", () => {
+        const html = renderToStaticMarkup(
+            <ErrorDisplay
+                error={{ code: "SCAN_DETECTED", message: "This PDF looks like a scan." }}
+                onRetry={() => undefined}
+                retryLabel="Try another file"
+            />,
+        );
+
+        expect(html).toContain("Try another file");
+        expect(html).not.toContain("Try Again");
+    });
 });

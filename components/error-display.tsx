@@ -12,6 +12,7 @@ interface AppError {
 interface ErrorDisplayProps {
     error: AppError | null;
     onRetry?: () => void;
+    retryLabel?: string;
     onDismiss?: () => void;
 }
 
@@ -33,7 +34,7 @@ function formatRetryAfter(retryAfter: string): { text: string; exact: boolean } 
     return { text: `${hours} ${hours === 1 ? "hour" : "hours"}`, exact: false };
 }
 
-export function ErrorDisplay({ error, onRetry, onDismiss }: ErrorDisplayProps) {
+export function ErrorDisplay({ error, onRetry, retryLabel = "Try Again", onDismiss }: ErrorDisplayProps) {
     if (!error) return null;
 
     const { status, code, message, retryAfter } = error;
@@ -95,7 +96,7 @@ export function ErrorDisplay({ error, onRetry, onDismiss }: ErrorDisplayProps) {
                         onClick={onRetry}
                         className="px-error-btn mr-2 mb-2 bg-[#C8372D] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#A52A22]"
                     >
-                        Try Again
+                        {retryLabel}
                     </button>
                 </div>
             )}

@@ -7,6 +7,7 @@ import { LetterResultComponent } from "@/components/letter-result";
 import { ErrorDisplay } from "@/components/error-display";
 import { PdfError, extractPdfText } from "@/lib/pdf";
 import { OcrError, extractImageText, type OcrWord } from "@/lib/ocr";
+import { isInputErrorCode } from "@/lib/input-errors";
 import { applyOcrReview } from "@/lib/ocr-review";
 import type { LetterResult, Letter } from "@/lib/schema";
 
@@ -211,6 +212,9 @@ export default function Home() {
         });
     };
 
+    const isInputError =
+        requestState.status === "error" && isInputErrorCode(requestState.code || "API_ERROR");
+
     return (
         <div className="flex min-h-screen flex-col bg-[#DCE5EE] font-sans text-zinc-900">
             {/* Header */}
@@ -258,10 +262,16 @@ export default function Home() {
                                 retryAfter: requestState.retryAfterSeconds ? String(requestState.retryAfterSeconds) : undefined,
                             }}
                             onRetry={() => {
+                                if (isInputError) {
+                                    setLastInput(null);
+                                    setRequestState({ status: "ready" });
+                                    return;
+                                }
                                 if (lastInput?.source === "pdf") handleSubmitPdf(lastInput.file);
                                 else if (lastInput?.source === "image") handleSubmitImage(lastInput.file);
                                 else if (lastInput?.source === "text") handleSubmitLetter(lastInput.text);
                             }}
+                            retryLabel={isInputError ? "Try another file" : "Try Again"}
                             onDismiss={() => setRequestState({ status: "ready" })}
                         />
                     )}
