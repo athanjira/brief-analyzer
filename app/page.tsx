@@ -2,6 +2,7 @@
 
 import { useState, useRef } from "react";
 import PixelEnvelope from "@/components/pixel-envelope";
+import PixelLoader from "@/components/pixel-loader";
 import { InputLetterForm } from "@/components/input-letter-form";
 import { LetterResultComponent } from "@/components/letter-result";
 import { ErrorDisplay } from "@/components/error-display";
@@ -278,17 +279,12 @@ export default function Home() {
 
                     {/* Processing State with Stop Button */}
                     {requestState.status === "processing" && (
-                        <div className="flex flex-col items-center justify-center gap-4 py-16">
-                            <div className="flex items-center gap-3">
-                                <span className="h-6 w-6 animate-spin rounded-full border-2 border-[#1D3557] border-t-transparent" />
-                                <span className="text-base font-medium text-zinc-700">
-                                    {requestState.message}
-                                </span>
-                            </div>
+                        <div className="relative w-full">
+                            <PixelLoader />
                             <button
                                 type="button"
                                 onClick={handleStop}
-                                className="px-shadow bg-[#FFFDF7] px-4 py-2 text-xs font-medium text-[#0F1F38] transition-colors hover:bg-[#DCE5EE]"
+                                className="px-shadow absolute bottom-0 left-1/2 -translate-x-1/2 bg-[#FFFDF7] px-4 py-2 text-xs font-medium text-[#0F1F38] transition-colors hover:bg-[#DCE5EE]"
                             >
                                 Stop
                             </button>
