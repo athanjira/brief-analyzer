@@ -30,6 +30,7 @@ export interface OcrWord {
     text: string;
     confidence: number;
     rect?: Rect;
+    page?: number;
 }
 
 export interface OcrResult {
@@ -339,7 +340,7 @@ export async function extractImagePages(
                 signal?.throwIfAborted();
 
                 pages.push(result.text);
-                words.push(...result.words);
+                words.push(...result.words.map((word) => ({ ...word, page: index })));
                 layouts.push(result.layout);
             } finally {
                 canvas.width = 0;

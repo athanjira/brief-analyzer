@@ -83,7 +83,27 @@ describe("applyOcrReview", () => {
         expect(result).toBe(base);
     });
 
-    it("does not flag a field when a blurry token elsewhere has a crisp occurrence", () => {
+    it("flags a blurry source even when the same token is crisp elsewhere", () => {
+        const base = makeResult({
+            sources: { ...makeResult().sources, deadline: "Frist bis morgen" },
+            data: { ...makeResult().data!, deadline: "2027-01-05" },
+        });
+
+        const result = applyOcrReview(base, [
+            { text: "Frist", confidence: 40 },
+            { text: "bis", confidence: 95 },
+            { text: "morgen", confidence: 95 },
+            { text: "Frist", confidence: 95 },
+            { text: "Techniker", confidence: 95 },
+            { text: "Krankenkasse", confidence: 95 },
+        ]);
+
+        expect(result.status).toBe("need_review");
+        const reason = result.reasons.find((item) => item.field === "deadline");
+        expect(reason?.message).toContain("frist");
+    });
+
+    it("does not flag a field when a blurry token elsewhere has a crisp occurrence in the source", () => {
         const base = makeResult({
             sources: {
                 ...makeResult().sources,
@@ -96,19 +116,20 @@ describe("applyOcrReview", () => {
         });
 
         const result = applyOcrReview(base, [
-            { text: "die", confidence: 40 },
-            { text: "die", confidence: 95 },
             { text: "AOK", confidence: 95 },
             { text: "Musterstadt", confidence: 95 },
             { text: "fordert", confidence: 95 },
+            { text: "die", confidence: 95 },
             { text: "84,20", confidence: 95 },
             { text: "€", confidence: 95 },
+            // Blurry occurrence elsewhere, not part of the matched source.
+            { text: "die", confidence: 40 },
         ]);
 
         expect(result.reasons.some((reason) => reason.field === "summary")).toBe(false);
     });
 
-    it("flags a field when the only occurrence of a token is blurry", () => {
+    it("flags a field when the only matching source is blurry", () => {
         const base = makeResult({
             sources: {
                 ...makeResult().sources,
@@ -121,10 +142,10 @@ describe("applyOcrReview", () => {
         });
 
         const result = applyOcrReview(base, [
-            { text: "die", confidence: 40 },
             { text: "AOK", confidence: 95 },
             { text: "Musterstadt", confidence: 95 },
             { text: "fordert", confidence: 95 },
+            { text: "die", confidence: 40 },
             { text: "84,20", confidence: 95 },
             { text: "€", confidence: 95 },
         ]);
@@ -147,21 +168,47 @@ describe("applyOcrReview", () => {
 
         const result = applyOcrReview(base, [
             // First match: blurry "die".
-            { text: "die", confidence: 35 },
             { text: "AOK", confidence: 95 },
             { text: "Musterstadt", confidence: 95 },
             { text: "fordert", confidence: 95 },
+            { text: "die", confidence: 35 },
             { text: "84,20", confidence: 95 },
             { text: "€", confidence: 95 },
             // Second match: same source with a crisp "die".
-            { text: "die", confidence: 92 },
             { text: "AOK", confidence: 95 },
             { text: "Musterstadt", confidence: 95 },
             { text: "fordert", confidence: 95 },
+            { text: "die", confidence: 92 },
             { text: "84,20", confidence: 95 },
             { text: "€", confidence: 95 },
         ]);
 
+        expect(result.reasons.some((reason) => reason.field === "summary")).toBe(false);
+    });
+
+    it("matches repeated tokens at their actual positions", () => {
+        const base = makeResult({
+            sources: {
+                ...makeResult().sources,
+                deadline: "die Frist",
+                summary: "die Techniker Krankenkasse",
+            },
+            data: {
+                ...makeResult().data!,
+                deadline: "2027-01-05",
+                summary: "die Techniker Krankenkasse",
+            },
+        });
+
+        const result = applyOcrReview(base, [
+            { text: "die", confidence: 40 },
+            { text: "Frist", confidence: 95 },
+            { text: "die", confidence: 95 },
+            { text: "Techniker", confidence: 95 },
+            { text: "Krankenkasse", confidence: 95 },
+        ]);
+
+        expect(result.reasons.some((reason) => reason.field === "deadline")).toBe(true);
         expect(result.reasons.some((reason) => reason.field === "summary")).toBe(false);
     });
 

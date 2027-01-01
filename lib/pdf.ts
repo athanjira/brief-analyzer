@@ -272,7 +272,7 @@ export async function extractPdfText(
 
                     pages.push(result.text);
                     layouts.push(result.layout);
-                    ocrWords.push(...result.words);
+                    ocrWords.push(...result.words.map((word) => ({ ...word, page: pageNumber })));
                 } finally {
                     canvas.width = 0;
                     canvas.height = 0;
