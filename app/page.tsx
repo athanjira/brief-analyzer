@@ -19,6 +19,8 @@ type RequestState =
     | { status: "done"; result: LetterResult }
     | { status: "error"; code?: string; statusCode?: number; message: string; retryAfterSeconds?: number };
 
+const READING_LETTER_MESSAGE = "Reading your letter...";
+
 type LastInput =
     | { source: "text"; text: string }
     | { source: "pdf"; file: File }
@@ -37,7 +39,7 @@ export default function Home() {
         controller: AbortController,
         ocrWords?: OcrWord[],
     ) => {
-        setRequestState({ status: "processing", message: "Extracting and analyzing letter..." });
+        setRequestState({ status: "processing", message: READING_LETTER_MESSAGE });
 
         try {
             const response = await fetch("/api/extract-letter", {
@@ -149,10 +151,9 @@ export default function Home() {
         setSourceLayout(null);
         const controller = new AbortController();
         abortRef.current = controller;
-        const multiple = files.length > 1;
         setRequestState({
             status: "processing",
-            message: multiple ? "Reading photos…" : "Reading photo…",
+            message: `Reading page 1 of ${files.length}…`,
         });
 
         try {
@@ -162,10 +163,7 @@ export default function Home() {
                     if (controller.signal.aborted) return;
                     setRequestState({
                         status: "processing",
-                        message:
-                            pageCount > 1
-                                ? `Reading photo ${page} of ${pageCount}… ${Math.round(progress * 100)}%`
-                                : `Reading photo… ${Math.round(progress * 100)}%`,
+                        message: `Scanning page ${page} of ${pageCount}… ${Math.round(progress * 100)}%`,
                     });
                 },
             });
@@ -312,7 +310,7 @@ export default function Home() {
                     {/* Processing State with Stop Button */}
                     {requestState.status === "processing" && (
                         <div className="relative w-full">
-                            <PixelLoader />
+                            <PixelLoader message={requestState.message} />
                             <button
                                 type="button"
                                 onClick={handleStop}

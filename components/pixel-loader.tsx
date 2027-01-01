@@ -42,7 +42,7 @@ const LETTER_LINES: Array<[number, number]> = [
     [32, 12],
 ];
 
-export default function PixelLoader() {
+export default function PixelLoader({ message = "Loading..." }: { message?: string }) {
     return (
         <div role="status" className="pl-root">
             <style>{css}</style>
@@ -93,7 +93,7 @@ export default function PixelLoader() {
                 </g>
             </svg>
 
-            <p className="pl-label">Reading your letter...</p>
+            <p className="pl-label">{message}</p>
 
             <div className="pl-squares" aria-hidden="true">
                 {Array.from({ length: 10 }, (_, index) => (

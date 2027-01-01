@@ -24,7 +24,7 @@ test.describe("image OCR path", () => {
         await expect(page.getByText("File selected — ready to analyze")).toBeVisible();
 
         await page.getByRole("button", { name: "Analyze Letter" }).click();
-        await expect(page.getByRole("status")).toContainText("Reading your letter...");
+        await expect(page.getByRole("status")).toContainText(/Reading page|Scanning page/);
 
         await expect.poll(() => api.requests.length, { timeout: 90_000 }).toBe(1);
         const letterText = api.requests[0].letterText ?? "";
@@ -48,7 +48,7 @@ test.describe("image OCR path", () => {
         await expect(page.getByText(/HEIC photos aren't supported/)).toHaveCount(0);
 
         await page.getByRole("button", { name: "Analyze Letter" }).click();
-        await expect(page.getByRole("status")).toContainText("Reading your letter...");
+        await expect(page.getByRole("status")).toContainText(/Reading page|Scanning page/);
 
         await expect.poll(() => api.requests.length, { timeout: 90_000 }).toBe(1);
         const letterText = api.requests[0].letterText ?? "";
@@ -81,7 +81,7 @@ test.describe("image OCR path", () => {
         await expect(page.getByText("3 pages selected — ready to analyze")).toBeVisible();
 
         await page.getByRole("button", { name: "Analyze Letter" }).click();
-        await expect(page.getByRole("status")).toContainText("Reading your letter...");
+        await expect(page.getByRole("status")).toContainText(/Reading page|Scanning page/);
 
         await expect.poll(() => api.requests.length, { timeout: 90_000 }).toBe(1);
         const letterText = api.requests[0].letterText ?? "";
