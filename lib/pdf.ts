@@ -157,6 +157,7 @@ export async function extractPdfText(
 
     signal?.throwIfAborted();
     const pdfjs = await loadPdfjs();
+    signal?.throwIfAborted();
 
     let loadingTask: ReturnType<PdfjsModule["getDocument"]> | null = null;
     let pdf: PDFDocumentProxy | null = null;
