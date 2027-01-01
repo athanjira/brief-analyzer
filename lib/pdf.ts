@@ -6,11 +6,10 @@ import {
     MAX_PAGES,
     MAX_TEXT_LENGTH,
     MIN_PAGE_CHARS,
-    MIN_PAGE_CONFIDENCE,
 } from "./limits";
 import {
     createOcrSession,
-    meanWordConfidence,
+    getOcrQualityIssue,
     OcrError,
     type OcrSession,
     type OcrWord,
@@ -181,7 +180,6 @@ export async function extractPdfText(
         const pages: string[] = [];
         const layouts: PageLayout[] = [];
         const ocrWords: OcrWord[] = [];
-        let textPageCount = 0;
 
         for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
             signal?.throwIfAborted();
@@ -233,7 +231,6 @@ export async function extractPdfText(
                     }
                     pages.push(pageText);
                     layouts.push(buildPageLayout(pageText, pageWords));
-                    textPageCount++;
                     continue;
                 }
 
@@ -256,6 +253,20 @@ export async function extractPdfText(
                         throw new OcrError(
                             "OCR_FAILED",
                             "Could not read this scanned PDF. Please try again with a clearer scan.",
+                        );
+                    }
+
+                    const qualityIssue = getOcrQualityIssue(result.text, result.confidence);
+                    if (qualityIssue === "NO_TEXT_FOUND") {
+                        throw new OcrError(
+                            "NO_TEXT_FOUND",
+                            `No text was found on page ${pageNumber} of this PDF.`,
+                        );
+                    }
+                    if (qualityIssue === "LOW_QUALITY") {
+                        throw new OcrError(
+                            "LOW_QUALITY",
+                            `We couldn't read page ${pageNumber} of this PDF clearly. Try uploading a clearer scan or a PDF with selectable text.`,
                         );
                     }
 
@@ -282,17 +293,6 @@ export async function extractPdfText(
             if (realChars === 0) {
                 throw new OcrError("NO_TEXT_FOUND", "No text was found in this PDF.");
             }
-            throw new OcrError(
-                "LOW_QUALITY",
-                "We couldn't read this scanned PDF clearly. Try uploading a clearer scan or a PDF with selectable text.",
-            );
-        }
-
-        if (
-            textPageCount === 0 &&
-            ocrWords.length > 0 &&
-            meanWordConfidence(ocrWords) < MIN_PAGE_CONFIDENCE
-        ) {
             throw new OcrError(
                 "LOW_QUALITY",
                 "We couldn't read this scanned PDF clearly. Try uploading a clearer scan or a PDF with selectable text.",
