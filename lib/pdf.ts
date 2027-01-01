@@ -1,17 +1,28 @@
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import {
+    MAX_FILE_BYTES,
+    MAX_IMAGE_DIMENSION,
+    MAX_TEXT_LENGTH,
+    MIN_PAGE_CHARS,
+    MIN_PAGE_CONFIDENCE,
+} from "./limits";
+import {
+    createOcrSession,
+    meanWordConfidence,
+    OcrError,
+    type OcrSession,
+    type OcrWord,
+} from "./ocr";
 
-export const MAX_FILE_BYTES = 20 * 1024 * 1024;
+export { MAX_FILE_BYTES, MIN_PAGE_CHARS } from "./limits";
+
 const MAX_PAGES = 20;
-const MAX_TEXT_LENGTH = 20_000;
-/** A page with fewer real characters than this is treated as a scan. */
-export const MIN_PAGE_CHARS = 50;
 
 export type PdfErrorCode =
     | "INVALID_PDF"
     | "PASSWORD_PROTECTED"
     | "FILE_TOO_LARGE"
     | "TOO_MANY_PAGES"
-    | "SCAN_DETECTED"
     | "TEXT_TOO_LONG";
 
 export class PdfError extends Error {
@@ -68,13 +79,65 @@ export function buildPageText(items: TextFragment[]): string {
     return lines.join("\n");
 }
 
+export interface PdfTextResult {
+    text: string;
+    pages: string[];
+    pageCount: number;
+    words: OcrWord[];
+}
+
+async function renderPageToCanvas(
+    page: PDFPageProxy,
+    signal?: AbortSignal,
+): Promise<HTMLCanvasElement> {
+    const baseViewport = page.getViewport({ scale: 1 });
+    const scale = Math.min(
+        3,
+        MAX_IMAGE_DIMENSION / Math.max(baseViewport.width, baseViewport.height),
+    );
+    const viewport = page.getViewport({ scale: scale > 0 ? scale : 1 });
+
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
+
+    const context = canvas.getContext("2d");
+    if (!context) {
+        throw new OcrError("OCR_FAILED", "Your browser could not prepare this PDF page");
+    }
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+
+    const renderTask = page.render({ canvas, viewport });
+    const onAbort = () => renderTask.cancel();
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    try {
+        await renderTask.promise;
+        signal?.throwIfAborted();
+        return canvas;
+    } catch (error) {
+        canvas.width = 0;
+        canvas.height = 0;
+        if (signal?.aborted) {
+            throw signal.reason ?? error;
+        }
+        throw new OcrError(
+            "OCR_FAILED",
+            "Could not read this scanned PDF. Please try again with a clearer scan.",
+        );
+    } finally {
+        signal?.removeEventListener("abort", onAbort);
+    }
+}
+
 export async function extractPdfText(
     file: File,
     options: {
-        onProgress?: (page: number, pageCount: number) => void;
+        onProgress?: (page: number, pageCount: number, ocrProgress?: number) => void;
         signal?: AbortSignal;
     } = {},
-): Promise<{ text: string; pages: string[]; pageCount: number }> {
+): Promise<PdfTextResult> {
     const { onProgress, signal } = options;
 
     if (file.size > MAX_FILE_BYTES) {
@@ -94,6 +157,7 @@ export async function extractPdfText(
 
     let loadingTask: ReturnType<PdfjsModule["getDocument"]> | null = null;
     let pdf: PDFDocumentProxy | null = null;
+    let ocrSession: OcrSession | null = null;
     const cancel = () => {
         void loadingTask?.destroy().catch(() => undefined);
     };
@@ -104,25 +168,68 @@ export async function extractPdfText(
             data: new Uint8Array(await file.arrayBuffer()),
         });
         pdf = await loadingTask.promise;
+        const pageCount = pdf.numPages;
 
-        if (pdf.numPages > MAX_PAGES) {
+        if (pageCount > MAX_PAGES) {
             throw new PdfError("TOO_MANY_PAGES", `The PDF has more than ${MAX_PAGES} pages`);
         }
 
         const pages: string[] = [];
-        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+        const ocrWords: OcrWord[] = [];
+        let textPageCount = 0;
+
+        for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
             signal?.throwIfAborted();
-            onProgress?.(pageNumber, pdf.numPages);
+            onProgress?.(pageNumber, pageCount);
 
             const page = await pdf.getPage(pageNumber);
-            const content = await page.getTextContent();
-            const items = content.items.flatMap((item) =>
-                "str" in item
-                    ? [{ str: item.str, transform: item.transform, hasEOL: item.hasEOL }]
-                    : [],
-            );
-            pages.push(buildPageText(items));
-            page.cleanup();
+            try {
+                const content = await page.getTextContent();
+                const items = content.items.flatMap((item) =>
+                    "str" in item
+                        ? [{ str: item.str, transform: item.transform, hasEOL: item.hasEOL }]
+                        : [],
+                );
+                const pageText = buildPageText(items);
+                const pageRealChars = pageText.replace(/\s+/g, "").length;
+
+                if (pageRealChars >= MIN_PAGE_CHARS) {
+                    pages.push(pageText);
+                    textPageCount++;
+                    continue;
+                }
+
+                onProgress?.(pageNumber, pageCount, 0);
+                const canvas = await renderPageToCanvas(page, signal);
+                try {
+                    if (!ocrSession) {
+                        ocrSession = await createOcrSession(signal);
+                    }
+                    signal?.throwIfAborted();
+
+                    let result;
+                    try {
+                        result = await ocrSession.recognize(canvas, {
+                            onProgress: (progress) => onProgress?.(pageNumber, pageCount, progress),
+                        });
+                    } catch (error) {
+                        if (signal?.aborted) throw signal.reason ?? error;
+                        if (error instanceof OcrError) throw error;
+                        throw new OcrError(
+                            "OCR_FAILED",
+                            "Could not read this scanned PDF. Please try again with a clearer scan.",
+                        );
+                    }
+
+                    pages.push(result.text);
+                    ocrWords.push(...result.words);
+                } finally {
+                    canvas.width = 0;
+                    canvas.height = 0;
+                }
+            } finally {
+                page.cleanup();
+            }
         }
 
         if (signal?.aborted) {
@@ -133,9 +240,23 @@ export async function extractPdfText(
         const realChars = text.replace(/\s+/g, "").length;
 
         if (realChars < MIN_PAGE_CHARS) {
-            throw new PdfError(
-                "SCAN_DETECTED",
-                "This PDF looks like a scan. Scanned PDFs aren't supported yet — please upload a PDF with selectable text or type the text.",
+            if (realChars === 0) {
+                throw new OcrError("NO_TEXT_FOUND", "No text was found in this PDF.");
+            }
+            throw new OcrError(
+                "LOW_QUALITY",
+                "We couldn't read this scanned PDF clearly. Try uploading a clearer scan or a PDF with selectable text.",
+            );
+        }
+
+        if (
+            textPageCount === 0 &&
+            ocrWords.length > 0 &&
+            meanWordConfidence(ocrWords) < MIN_PAGE_CONFIDENCE
+        ) {
+            throw new OcrError(
+                "LOW_QUALITY",
+                "We couldn't read this scanned PDF clearly. Try uploading a clearer scan or a PDF with selectable text.",
             );
         }
 
@@ -146,12 +267,12 @@ export async function extractPdfText(
             );
         }
 
-        return { text, pages, pageCount: pdf.numPages };
+        return { text, pages, pageCount, words: ocrWords };
     } catch (error) {
         if (signal?.aborted) {
             throw signal.reason ?? error;
         }
-        if (error instanceof PdfError) throw error;
+        if (error instanceof PdfError || error instanceof OcrError) throw error;
 
         const name = error instanceof Error ? error.name : "";
         if (name === "PasswordException") {
@@ -163,6 +284,7 @@ export async function extractPdfText(
         throw new PdfError("INVALID_PDF", "Could not read this PDF. The file may be damaged.");
     } finally {
         signal?.removeEventListener("abort", cancel);
+        await ocrSession?.terminate();
         await loadingTask?.destroy().catch(() => undefined);
     }
 }

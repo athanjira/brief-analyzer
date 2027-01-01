@@ -3,7 +3,6 @@ const INPUT_ERROR_CODES = new Set<string>([
     "INVALID_PDF",
     "PASSWORD_PROTECTED",
     "TOO_MANY_PAGES",
-    "SCAN_DETECTED",
     // OCR (OcrErrorCode)
     "INVALID_IMAGE",
     "NO_TEXT_FOUND",

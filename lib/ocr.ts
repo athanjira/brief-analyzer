@@ -1,12 +1,18 @@
 import { type OcrErrorCode } from "./ocr-errors";
-import { MAX_FILE_BYTES } from "./pdf";
+import {
+    MAX_FILE_BYTES,
+    MAX_IMAGE_DIMENSION,
+    MAX_TEXT_LENGTH,
+    MIN_PAGE_CHARS,
+    MIN_PAGE_CONFIDENCE,
+} from "./limits";
 
-export const MAX_TEXT_LENGTH = 20_000;
-export const MIN_PAGE_CHARS = 50;
-export const MIN_PAGE_CONFIDENCE = 60;
-export const LOW_WORD_CONFIDENCE = 75;
-
-const MAX_IMAGE_DIMENSION = 2400;
+export {
+    LOW_WORD_CONFIDENCE,
+    MAX_TEXT_LENGTH,
+    MIN_PAGE_CHARS,
+    MIN_PAGE_CONFIDENCE,
+} from "./limits";
 
 export class OcrError extends Error {
     code: OcrErrorCode;
@@ -32,6 +38,14 @@ export interface OcrResult {
 export interface OcrOptions {
     onProgress?: (progress: number) => void;
     signal?: AbortSignal;
+}
+
+export interface OcrSession {
+    recognize(
+        canvas: HTMLCanvasElement,
+        options?: { onProgress?: (progress: number) => void },
+    ): Promise<OcrResult>;
+    terminate(): Promise<void>;
 }
 
 const PHOTO_TIPS =
@@ -151,6 +165,61 @@ async function prepareImage(file: File): Promise<HTMLCanvasElement> {
     }
 }
 
+export async function createOcrSession(signal?: AbortSignal): Promise<OcrSession> {
+    const tesseract = await loadTesseract();
+    signal?.throwIfAborted();
+
+    let progressListener: ((progress: number) => void) | undefined;
+
+    const worker = await tesseract.createWorker("deu", tesseract.OEM.LSTM_ONLY, {
+        workerPath: "/tesseract/worker.min.js",
+        corePath: "/tesseract",
+        langPath: "/tessdata",
+        logger: (message) => {
+            if (message.status === "recognizing text" && typeof message.progress === "number") {
+                progressListener?.(Math.min(1, Math.max(0, message.progress)));
+            }
+        },
+    });
+
+    const cancel = () => {
+        void worker.terminate().catch(() => undefined);
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+
+    const terminate = async () => {
+        signal?.removeEventListener("abort", cancel);
+        await worker.terminate().catch(() => undefined);
+    };
+
+    try {
+        signal?.throwIfAborted();
+    } catch (error) {
+        await terminate();
+        throw error;
+    }
+
+    return {
+        async recognize(canvas, options = {}) {
+            progressListener = options.onProgress;
+            options.onProgress?.(0);
+            try {
+                signal?.throwIfAborted();
+                const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
+                signal?.throwIfAborted();
+                const text = cleanOcrText(data.text ?? "");
+                const words = collectWords(data);
+                const confidence =
+                    words.length > 0 ? meanWordConfidence(words) : data.confidence ?? 0;
+                return { text, words, confidence };
+            } finally {
+                progressListener = undefined;
+            }
+        },
+        terminate,
+    };
+}
+
 export async function extractImageText(file: File, options: OcrOptions = {}): Promise<OcrResult> {
     const { onProgress, signal } = options;
 
@@ -170,33 +239,16 @@ export async function extractImageText(file: File, options: OcrOptions = {}): Pr
     const canvas = await prepareImage(file);
     signal?.throwIfAborted();
 
-    const tesseract = await loadTesseract();
-    let worker: TesseractWorker | null = null;
-    const cancel = () => {
-        void worker?.terminate().catch(() => undefined);
-    };
-    signal?.addEventListener("abort", cancel, { once: true });
+    let session: OcrSession | null = null;
 
     try {
         onProgress?.(0);
-        worker = await tesseract.createWorker("deu", tesseract.OEM.LSTM_ONLY, {
-            workerPath: "/tesseract/worker.min.js",
-            corePath: "/tesseract",
-            langPath: "/tessdata",
-            logger: (message) => {
-                if (message.status === "recognizing text" && typeof message.progress === "number") {
-                    onProgress?.(Math.min(1, Math.max(0, message.progress)));
-                }
-            },
-        });
+        session = await createOcrSession(signal);
         signal?.throwIfAborted();
 
-        const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
+        const { text, words, confidence } = await session.recognize(canvas, { onProgress });
         signal?.throwIfAborted();
 
-        const text = cleanOcrText(data.text ?? "");
-        const words = collectWords(data);
-        const confidence = words.length > 0 ? meanWordConfidence(words) : data.confidence ?? 0;
         const qualityIssue = getOcrQualityIssue(text, confidence);
 
         if (qualityIssue === "NO_TEXT_FOUND") {
@@ -223,7 +275,6 @@ export async function extractImageText(file: File, options: OcrOptions = {}): Pr
             "Could not read this photo. Please try again with a clearer photo.",
         );
     } finally {
-        signal?.removeEventListener("abort", cancel);
-        await worker?.terminate().catch(() => undefined);
+        await session?.terminate();
     }
 }

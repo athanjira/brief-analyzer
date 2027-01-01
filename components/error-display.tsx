@@ -1,12 +1,13 @@
 "use client";
 
-import { isOcrErrorCode } from "@/lib/ocr-errors";
+import { isInputErrorCode } from "@/lib/input-errors";
 
 interface AppError {
     status?: number;
     code: string;
     message: string;
     retryAfter?: string;
+    source?: "text" | "pdf" | "image";
 }
 
 interface ErrorDisplayProps {
@@ -37,7 +38,7 @@ function formatRetryAfter(retryAfter: string): { text: string; exact: boolean } 
 export function ErrorDisplay({ error, onRetry, retryLabel = "Try Again", onDismiss }: ErrorDisplayProps) {
     if (!error) return null;
 
-    const { status, code, message, retryAfter } = error;
+    const { status, code, message, retryAfter, source } = error;
 
     let title = "Error";
     let description = message;
@@ -46,7 +47,11 @@ export function ErrorDisplay({ error, onRetry, retryLabel = "Try Again", onDismi
         title = "Connection Problem";
         description = message || "Couldn't reach the server. Check your connection and try again.";
     } else if (!status) {
-        title = isOcrErrorCode(code) || code === "OCR_ERROR" ? "Couldn't Read Photo" : "Error";
+        if (isInputErrorCode(code) || code === "OCR_ERROR") {
+            title = source === "pdf" ? "Couldn't Read PDF" : source === "text" ? "Error" : "Couldn't Read Photo";
+        } else {
+            title = "Error";
+        }
         description = message || "Something went wrong. Please try again.";
     } else if (status === 400) {
         title = "Bad Request";

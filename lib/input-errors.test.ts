@@ -7,7 +7,6 @@ describe("isInputErrorCode", () => {
             "INVALID_PDF",
             "PASSWORD_PROTECTED",
             "TOO_MANY_PAGES",
-            "SCAN_DETECTED",
             "INVALID_IMAGE",
             "NO_TEXT_FOUND",
             "LOW_QUALITY",

@@ -38,10 +38,20 @@ describe("ErrorDisplay", () => {
         expect(html).toContain("Couldn&#x27;t Read Photo");
     });
 
+    it("labels input errors from a PDF as PDF errors", () => {
+        const html = renderToStaticMarkup(
+            <ErrorDisplay
+                error={{ code: "NO_TEXT_FOUND", message: "No text was found in this PDF.", source: "pdf" }}
+            />,
+        );
+
+        expect(html).toContain("Couldn&#x27;t Read PDF");
+    });
+
     it("uses the custom retry label when provided", () => {
         const html = renderToStaticMarkup(
             <ErrorDisplay
-                error={{ code: "SCAN_DETECTED", message: "This PDF looks like a scan." }}
+                error={{ code: "NO_TEXT_FOUND", message: "This PDF looks like a scan." }}
                 onRetry={() => undefined}
                 retryLabel="Try another file"
             />,

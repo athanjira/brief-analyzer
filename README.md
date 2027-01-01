@@ -11,7 +11,7 @@ Try it live at [briefanalyzer.vercel.app](https://briefanalyzer.vercel.app).
 - **Structured extraction** — sender, sender address/phone/email, letter date, deadline, amount, reference number, summary, and required action.
 - **Source verification** — every extracted value is checked against the original letter; values without a supporting source are flagged for manual review, and rejected values can be edited inline.
 - **Review workflow** — verified, "check manually", and "needs review" states with reasons for each flagged field.
-- **PDF upload** — upload a text-based PDF (up to 20 MB / 20 pages); the text is extracted in the browser with `pdfjs-dist` and submitted like pasted text. Scanned PDFs are detected and rejected with a clear message.
+- **PDF upload** — upload a PDF (up to 20 MB / 20 pages); selectable text is extracted in the browser with `pdfjs-dist`, and scanned pages are rendered and OCR'd locally with Tesseract.js before the combined text is submitted like pasted text.
 - **Photo OCR** — upload a JPEG or PNG photo (up to 20 MB); Tesseract.js reads the German text locally in the browser. Unclear photos are rejected with tips, and fields whose source contains low-confidence OCR words are flagged for review.
 - **Privacy-conscious input** — PDFs and photos are processed locally in the browser, and IBANs are redacted before the letter text is sent to the model.
 - **Clear error handling** — distinct messages for offline/connection problems, timeouts, rate limits (with human-readable wait times), and server errors.
@@ -102,8 +102,9 @@ lib/
   redact.ts                      IBAN redaction
   rate-limit.ts                  Upstash rate limiters
   mock-result.ts                 Dev mock result
-  pdf.ts                         In-browser PDF text extraction
-  ocr.ts                         In-browser photo OCR (Tesseract.js)
+  pdf.ts                         In-browser PDF text extraction + scanned-page rendering
+  ocr.ts                         In-browser OCR engine (Tesseract.js) for photos and PDF pages
+  limits.ts                      Shared upload/text/OCR limits
   ocr-review.ts                  Low-confidence OCR word review flags
 scripts/
   sync-tesseract-assets.mjs      Copies Tesseract worker/core into public/tesseract on install
@@ -130,10 +131,10 @@ Unit tests use [Vitest](https://vitest.dev/) and cover extraction/normalization,
 The Playwright suite covers the browser-controlled paths end to end:
 
 - plain-text submission and loader visibility
-- in-browser image OCR (Tesseract.js) and PDF text extraction
+- in-browser image OCR (Tesseract.js), PDF text extraction, and scanned-PDF OCR
 - cancellation via the Stop button
 - result rendering, source highlighting, and editing/verifying fields
-- API error handling (503/429) and scanned-PDF rejection
+- API error handling (503/429) and retry behavior
 
 The API is mocked at the browser network layer with `page.route`, using `mockLetterResult()` from `lib/mock-result.ts` or inline error responses. No real Gemini or Upstash calls are made; the Next server runs on port 3100 with placeholder environment variables.
 

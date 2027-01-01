@@ -102,17 +102,20 @@ export default function Home() {
         setRequestState({ status: "processing", message: "Reading PDF..." });
 
         try {
-            const { text } = await extractPdfText(file, {
+            const { text, words } = await extractPdfText(file, {
                 signal: controller.signal,
-                onProgress: (page, pageCount) =>
+                onProgress: (page, pageCount, ocrProgress) =>
                     setRequestState({
                         status: "processing",
-                        message: `Reading page ${page} of ${pageCount}…`,
+                        message:
+                            ocrProgress === undefined
+                                ? `Reading page ${page} of ${pageCount}…`
+                                : `Scanning page ${page} of ${pageCount}… ${Math.round(ocrProgress * 100)}%`,
                     }),
             });
             if (controller.signal.aborted) return;
             setLetterText(text);
-            await runExtraction(text, controller);
+            await runExtraction(text, controller, words);
         } catch (error) {
             if (
                 controller.signal.aborted ||
@@ -123,7 +126,10 @@ export default function Home() {
             }
             setRequestState({
                 status: "error",
-                code: error instanceof PdfError ? error.code : "PDF_ERROR",
+                code:
+                    error instanceof PdfError || error instanceof OcrError
+                        ? error.code
+                        : "PDF_ERROR",
                 message:
                     error instanceof Error ? error.message : "Could not read this PDF",
             });
@@ -261,6 +267,7 @@ export default function Home() {
                                 code: requestState.code || "API_ERROR",
                                 message: requestState.message,
                                 retryAfter: requestState.retryAfterSeconds ? String(requestState.retryAfterSeconds) : undefined,
+                                source: lastInput?.source,
                             }}
                             onRetry={() => {
                                 if (isInputError) {
