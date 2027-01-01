@@ -6,6 +6,7 @@ import { MAX_FILE_BYTES } from "@/lib/pdf";
 interface InputLetterFormProps {
     onSubmitText: (letterText: string) => void;
     onSubmitPdf: (file: File) => void;
+    onSubmitImage: (file: File) => void;
     isLoading: boolean;
     initialValue?: string;
 }
@@ -13,7 +14,7 @@ interface InputLetterFormProps {
 const MAX_LENGTH = 20_000;
 
 type FileValidation =
-    | { ok: true; kind: "pdf" }
+    | { ok: true; source: "pdf" | "image" }
     | { ok: false; message: string };
 
 const PDF_TYPES = ["application/pdf"];
@@ -46,13 +47,8 @@ function validateFile(file: File): FileValidation {
             message: "HEIC photos aren't supported yet. Export the photo as JPEG/PNG or upload a PDF.",
         };
     }
-    if (isPdf) return { ok: true, kind: "pdf" };
-    if (isImage) {
-        return {
-            ok: false,
-            message: "Photo OCR isn't available yet — upload a PDF or paste the text.",
-        };
-    }
+    if (isPdf) return { ok: true, source: "pdf" };
+    if (isImage) return { ok: true, source: "image" };
     return {
         ok: false,
         message: "Unsupported file type. Upload a PDF or a JPEG/PNG photo.",
@@ -62,6 +58,7 @@ function validateFile(file: File): FileValidation {
 export function InputLetterForm({
     onSubmitText,
     onSubmitPdf,
+    onSubmitImage,
     isLoading,
     initialValue = "",
 }: InputLetterFormProps) {
@@ -82,7 +79,7 @@ export function InputLetterForm({
     const hasText = trimmedText.length > 0;
     const canSubmit = !isLoading && (
         selectedFile
-            ? fileValidation?.ok === true && fileValidation.kind === "pdf"
+            ? fileValidation?.ok === true
             : hasText && textError === null
     );
 
@@ -152,7 +149,11 @@ export function InputLetterForm({
         e.preventDefault();
         if (!canSubmit) return;
         if (selectedFile) {
-            onSubmitPdf(selectedFile);
+            if (fileValidation?.ok && fileValidation.source === "image") {
+                onSubmitImage(selectedFile);
+            } else {
+                onSubmitPdf(selectedFile);
+            }
         } else {
             onSubmitText(trimmedText);
         }

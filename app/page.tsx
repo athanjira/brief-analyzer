@@ -6,6 +6,8 @@ import { InputLetterForm } from "@/components/input-letter-form";
 import { LetterResultComponent } from "@/components/letter-result";
 import { ErrorDisplay } from "@/components/error-display";
 import { PdfError, extractPdfText } from "@/lib/pdf";
+import { OcrError, extractImageText, type OcrWord } from "@/lib/ocr";
+import { applyOcrReview } from "@/lib/ocr-review";
 import type { LetterResult, Letter } from "@/lib/schema";
 
 type RequestState =
@@ -14,7 +16,10 @@ type RequestState =
     | { status: "done"; result: LetterResult }
     | { status: "error"; code?: string; statusCode?: number; message: string; retryAfterSeconds?: number };
 
-type LastInput = { source: "text"; text: string } | { source: "pdf"; file: File };
+type LastInput =
+    | { source: "text"; text: string }
+    | { source: "pdf"; file: File }
+    | { source: "image"; file: File };
 
 export default function Home() {
     const [requestState, setRequestState] = useState<RequestState>({ status: "ready" });
@@ -22,7 +27,11 @@ export default function Home() {
     const [lastInput, setLastInput] = useState<LastInput | null>(null);
     const abortRef = useRef<AbortController | null>(null);
 
-    const runExtraction = async (text: string, controller: AbortController) => {
+    const runExtraction = async (
+        text: string,
+        controller: AbortController,
+        ocrWords?: OcrWord[],
+    ) => {
         setRequestState({ status: "processing", message: "Extracting and analyzing letter..." });
 
         try {
@@ -56,12 +65,13 @@ export default function Home() {
                 return;
             }
 
+            const result = data as LetterResult;
             setRequestState({
                 status: "done",
-                result: data as LetterResult,
+                result: ocrWords?.length ? applyOcrReview(result, ocrWords) : result,
             });
         } catch (err: unknown) {
-            if (err instanceof Error && err.name === "AbortError") {
+            if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
                 setRequestState({ status: "ready" });
                 return;
             }
@@ -114,6 +124,44 @@ export default function Home() {
                 code: error instanceof PdfError ? error.code : "PDF_ERROR",
                 message:
                     error instanceof Error ? error.message : "Could not read this PDF",
+            });
+        } finally {
+            if (abortRef.current === controller) abortRef.current = null;
+        }
+    };
+
+    const handleSubmitImage = async (file: File) => {
+        setLastInput({ source: "image", file });
+        const controller = new AbortController();
+        abortRef.current = controller;
+        setRequestState({ status: "processing", message: "Reading photo…" });
+
+        try {
+            const { text, words } = await extractImageText(file, {
+                signal: controller.signal,
+                onProgress: (progress) => {
+                    if (controller.signal.aborted) return;
+                    setRequestState({
+                        status: "processing",
+                        message: `Reading photo… ${Math.round(progress * 100)}%`,
+                    });
+                },
+            });
+            if (controller.signal.aborted) return;
+            setLetterText(text);
+            await runExtraction(text, controller, words);
+        } catch (error) {
+            if (
+                controller.signal.aborted ||
+                (error instanceof Error && error.name === "AbortError")
+            ) {
+                setRequestState({ status: "ready" });
+                return;
+            }
+            setRequestState({
+                status: "error",
+                code: error instanceof OcrError ? error.code : "OCR_ERROR",
+                message: error instanceof Error ? error.message : "Could not read this photo",
             });
         } finally {
             if (abortRef.current === controller) abortRef.current = null;
@@ -211,6 +259,7 @@ export default function Home() {
                             }}
                             onRetry={() => {
                                 if (lastInput?.source === "pdf") handleSubmitPdf(lastInput.file);
+                                else if (lastInput?.source === "image") handleSubmitImage(lastInput.file);
                                 else if (lastInput?.source === "text") handleSubmitLetter(lastInput.text);
                             }}
                             onDismiss={() => setRequestState({ status: "ready" })}
@@ -241,6 +290,7 @@ export default function Home() {
                         <InputLetterForm
                             onSubmitText={handleSubmitLetter}
                             onSubmitPdf={handleSubmitPdf}
+                            onSubmitImage={handleSubmitImage}
                             isLoading={false}
                             initialValue={letterText}
                         />

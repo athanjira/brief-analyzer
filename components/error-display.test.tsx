@@ -20,4 +20,21 @@ describe("ErrorDisplay", () => {
         );
         expect(html.toLowerCase()).not.toContain("connection");
     });
+
+    it("labels OCR error codes without a status as photo errors", () => {
+        const html = renderToStaticMarkup(
+            <ErrorDisplay error={{ code: "NO_TEXT_FOUND", message: "No text was found in this photo." }} />,
+        );
+
+        expect(html).toContain("Couldn&#x27;t Read Photo");
+        expect(html).toContain("No text was found in this photo.");
+    });
+
+    it("labels the generic OCR fallback as a photo error", () => {
+        const html = renderToStaticMarkup(
+            <ErrorDisplay error={{ code: "OCR_ERROR", message: "Could not read this photo" }} />,
+        );
+
+        expect(html).toContain("Couldn&#x27;t Read Photo");
+    });
 });

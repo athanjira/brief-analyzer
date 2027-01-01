@@ -12,7 +12,8 @@ Try it live at [briefanalyzer.vercel.app](https://briefanalyzer.vercel.app).
 - **Source verification** — every extracted value is checked against the original letter; values without a supporting source are flagged for manual review, and rejected values can be edited inline.
 - **Review workflow** — verified, "check manually", and "needs review" states with reasons for each flagged field.
 - **PDF upload** — upload a text-based PDF (up to 20 MB / 20 pages); the text is extracted in the browser with `pdfjs-dist` and submitted like pasted text. Scanned PDFs are detected and rejected with a clear message.
-- **Privacy-conscious input** — PDFs are processed locally in the browser, and IBANs are redacted before the letter text is sent to the model.
+- **Photo OCR** — upload a JPEG or PNG photo (up to 20 MB); Tesseract.js reads the German text locally in the browser. Unclear photos are rejected with tips, and fields whose source contains low-confidence OCR words are flagged for review.
+- **Privacy-conscious input** — PDFs and photos are processed locally in the browser, and IBANs are redacted before the letter text is sent to the model.
 - **Clear error handling** — distinct messages for offline/connection problems, timeouts, rate limits (with human-readable wait times), and server errors.
 - **Rate limiting** — per-IP and global daily limits backed by Upstash Redis.
 - **Dev mock mode** — paste text containing `[MOCK]` in development to render a representative result without calling Gemini.
@@ -26,6 +27,7 @@ Try it live at [briefanalyzer.vercel.app](https://briefanalyzer.vercel.app).
 - [Upstash Redis](https://upstash.com/) for rate limiting
 - [Zod](https://zod.dev/) for schema validation
 - [pdf.js](https://mozilla.github.io/pdf.js/) for in-browser PDF text extraction
+- [Tesseract.js](https://tesseract.projectnaptha.com/) for in-browser photo OCR (self-hosted worker, WASM core, and German traineddata)
 - [Vitest](https://vitest.dev/) for tests
 
 ## Getting started
@@ -99,6 +101,13 @@ lib/
   rate-limit.ts                  Upstash rate limiters
   mock-result.ts                 Dev mock result
   pdf.ts                         In-browser PDF text extraction
+  ocr.ts                         In-browser photo OCR (Tesseract.js)
+  ocr-review.ts                  Low-confidence OCR word review flags
+scripts/
+  sync-tesseract-assets.mjs      Copies Tesseract worker/core into public/tesseract on install
+public/
+  tesseract/                     Generated Tesseract worker + WASM core (gitignored)
+  tessdata/deu.traineddata.gz    Self-hosted German language data
 test-data/                       Sample letter PDFs
 docs/preview.png                 README preview image
 .github/workflows/ci.yml         CI workflow (lint, typecheck, test, build)

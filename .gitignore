@@ -33,6 +33,9 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# generated Tesseract worker/core assets (see scripts/sync-tesseract-assets.mjs)
+/public/tesseract
+
 # vercel
 .vercel
 

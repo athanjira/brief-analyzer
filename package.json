@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "postinstall": "node scripts/sync-tesseract-assets.mjs"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.149",
@@ -21,6 +22,7 @@
     "pdfjs-dist": "^6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "tesseract.js": "^6.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

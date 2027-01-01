@@ -1,5 +1,7 @@
 "use client";
 
+import { isOcrErrorCode } from "@/lib/ocr-errors";
+
 interface AppError {
     status?: number;
     code: string;
@@ -39,9 +41,12 @@ export function ErrorDisplay({ error, onRetry, onDismiss }: ErrorDisplayProps) {
     let title = "Error";
     let description = message;
 
-    if (code === "NETWORK_ERROR" || !status) {
+    if (code === "NETWORK_ERROR") {
         title = "Connection Problem";
         description = message || "Couldn't reach the server. Check your connection and try again.";
+    } else if (!status) {
+        title = isOcrErrorCode(code) || code === "OCR_ERROR" ? "Couldn't Read Photo" : "Error";
+        description = message || "Something went wrong. Please try again.";
     } else if (status === 400) {
         title = "Bad Request";
         description = message || "The request could not be understood or is missing required information.";

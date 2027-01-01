@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { applyOcrReview } from "./ocr-review";
+import {
+    GROUNDED_FIELDS,
+    letterFieldSchema,
+    type LetterResult,
+    type LetterField,
+    type OriginalValues,
+    type Sources,
+} from "./schema";
+
+function makeResult(overrides: Partial<LetterResult> = {}): LetterResult {
+    const sources = Object.fromEntries(
+        letterFieldSchema.options.map((field) => [field, null]),
+    ) as Sources;
+    sources.sender = "AOK Musterstadt";
+    sources.amount = "Betrag: 84,20 €";
+    sources.summary = "AOK Musterstadt fordert 84,20 €";
+
+    return {
+        status: "success",
+        data: {
+            sender: "AOK Musterstadt",
+            senderAddress: null,
+            senderPhone: null,
+            senderEmail: null,
+            letterDate: null,
+            deadline: null,
+            amount: 84.2,
+            referenceNumber: null,
+            summary: "AOK Musterstadt fordert 84,20 €",
+            actionRequired: null,
+        },
+        sources,
+        originalValues: Object.fromEntries(
+            GROUNDED_FIELDS.map((field) => [field, null]),
+        ) as OriginalValues,
+        reasons: [],
+        unverified: [],
+        ...overrides,
+    };
+}
+
+describe("applyOcrReview", () => {
+    it("flags fields whose source contains a low-confidence word", () => {
+        const result = applyOcrReview(makeResult(), [
+            { text: "AOK", confidence: 40 },
+            { text: "Musterstadt", confidence: 90 },
+            { text: "Betrag:", confidence: 92 },
+            { text: "84,20", confidence: 95 },
+            { text: "€", confidence: 90 },
+            { text: "fordert", confidence: 88 },
+        ]);
+
+        expect(result.status).toBe("need_review");
+        const senderReason = result.reasons.find((reason) => reason.field === "sender");
+        expect(senderReason?.message).toContain("aok");
+        expect(result.reasons.some((reason) => reason.field === "amount")).toBe(false);
+    });
+
+    it("matches words case-insensitively and ignores punctuation", () => {
+        const result = applyOcrReview(
+            makeResult(),
+            [
+                { text: "aok", confidence: 30 },
+                { text: "MUSTERSTADT", confidence: 90 },
+            ],
+            75,
+        );
+
+        expect(result.reasons.some((reason) => reason.field === "sender")).toBe(true);
+    });
+
+    it("leaves the result unchanged when confidence is high", () => {
+        const base = makeResult();
+        const result = applyOcrReview(base, [
+            { text: "AOK", confidence: 95 },
+            { text: "Musterstadt", confidence: 95 },
+            { text: "Betrag", confidence: 95 },
+            { text: "84,20", confidence: 95 },
+        ]);
+
+        expect(result).toBe(base);
+    });
+
+    it("does not add a duplicate reason for a field already needing review", () => {
+        const base = makeResult({
+            status: "need_review",
+            reasons: [{ field: "sender" as LetterField, message: "No sender found" }],
+        });
+
+        const result = applyOcrReview(base, [{ text: "AOK", confidence: 20 }]);
+
+        const senderReasons = result.reasons.filter((reason) => reason.field === "sender");
+        expect(senderReasons).toHaveLength(1);
+        expect(senderReasons[0].message).toBe("No sender found");
+    });
+});
