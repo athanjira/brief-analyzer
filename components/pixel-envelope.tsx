@@ -22,7 +22,7 @@ const css = `
 .pe-paper{background:#FFFDF7;padding:40px 56px 416px;clip-path:polygon(4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px),0 4px,4px 4px)}
 .pe-stamp{position:absolute;top:-24px;right:-24px;width:60px;height:60px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:9px;line-height:1.2;font-weight:700;color:#0F1F38;background:#E8B85C;transform:rotate(12deg);clip-path:polygon(30% 0,70% 0,70% 10%,90% 10%,90% 30%,100% 30%,100% 70%,90% 70%,90% 90%,70% 90%,70% 100%,30% 100%,30% 90%,10% 90%,10% 70%,0 70%,0 30%,10% 30%,10% 10%,30% 10%)}
 .pe-stage.pe-clipping{clip-path:inset(-200px -200px 0 -200px)}
-@media (max-width:640px){.pe-wrap{width:92%}.pe-paper{padding:24px 16px 416px}}
+@media (max-width:640px){.pe-stage{opacity:1!important;transform:none!important;clip-path:none!important}.pe-back,.pe-flap-wrap,.pe-front,.pe-stamp{display:none}.pe-wrap{width:100%;margin:0;transform:none!important}.pe-paper{padding:24px 16px}}
 @media (prefers-reduced-motion:reduce){.pe-stage{opacity:1!important;transform:none!important;clip-path:none!important}.pe-flap-wrap{transform:none!important;z-index:0!important}.pe-flap-stripes{display:none!important}}
 `;
 
@@ -75,7 +75,8 @@ export default function PixelEnvelope({
             setClipping(false);
         };
 
-        if (!animateOnMount || prefersReducedMotion) {
+        const isMobile = window.matchMedia("(max-width: 640px)").matches;
+        if (!animateOnMount || prefersReducedMotion || isMobile) {
             finish();
             return;
         }
