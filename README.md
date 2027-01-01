@@ -28,7 +28,7 @@ Try it live at [briefanalyzer.vercel.app](https://briefanalyzer.vercel.app).
 - [Zod](https://zod.dev/) for schema validation
 - [pdf.js](https://mozilla.github.io/pdf.js/) for in-browser PDF text extraction
 - [Tesseract.js](https://tesseract.projectnaptha.com/) for in-browser photo OCR (self-hosted worker, WASM core, and German traineddata)
-- [Vitest](https://vitest.dev/) for tests
+- [Vitest](https://vitest.dev/) for unit tests and [Playwright](https://playwright.dev/) for end-to-end tests
 
 ## Getting started
 
@@ -63,7 +63,9 @@ Open [http://localhost:3000](http://localhost:3000).
 | `npm run start` | Start the production server |
 | `npm run lint` | Run ESLint |
 | `npm run typecheck` | Generate Next.js route types and type-check with `tsc` |
-| `npm test` | Run the Vitest suite |
+| `npm test` | Run the Vitest unit tests |
+| `npm run test:e2e` | Build and run the Playwright E2E suite |
+| `npm run test:e2e:ui` | Run Playwright in interactive UI mode |
 
 ## API
 
@@ -108,9 +110,11 @@ scripts/
 public/
   tesseract/                     Generated Tesseract worker + WASM core (gitignored)
   tessdata/deu.traineddata.gz    Self-hosted German language data
-test-data/                       Sample letter PDFs
+e2e/                             Playwright end-to-end tests and API mocking helpers
+playwright.config.ts             Playwright configuration
+test-data/                       Sample letter PDFs and photos
 docs/preview.png                 README preview image
-.github/workflows/ci.yml         CI workflow (lint, typecheck, test, build)
+.github/workflows/ci.yml         CI workflow (lint, typecheck, test, e2e, build)
 ```
 
 ## Testing & CI
@@ -119,4 +123,27 @@ docs/preview.png                 README preview image
 npm test
 ```
 
-Pull requests and pushes to `main` run the GitHub Actions workflow in `.github/workflows/ci.yml`, which installs dependencies, runs lint, typecheck, and tests, and verifies the production build.
+Unit tests use [Vitest](https://vitest.dev/) and cover extraction/normalization, grounding, PDF/OCR helpers, validation, and components.
+
+### End-to-end tests
+
+The Playwright suite covers the browser-controlled paths end to end:
+
+- plain-text submission and loader visibility
+- in-browser image OCR (Tesseract.js) and PDF text extraction
+- cancellation via the Stop button
+- result rendering, source highlighting, and editing/verifying fields
+- API error handling (503/429) and scanned-PDF rejection
+
+The API is mocked at the browser network layer with `page.route`, using `mockLetterResult()` from `lib/mock-result.ts` or inline error responses. No real Gemini or Upstash calls are made; the Next server runs on port 3100 with placeholder environment variables.
+
+Install the Chromium browser once before the first run:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+The suite starts a production build of the app automatically. To inspect tests interactively, use `npm run test:e2e:ui`.
+
+Pull requests and pushes to `main` run the GitHub Actions workflow in `.github/workflows/ci.yml`, which installs dependencies, runs lint, typecheck, unit tests, the production build, and the Playwright E2E suite.
