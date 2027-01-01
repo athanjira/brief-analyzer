@@ -69,9 +69,7 @@ export function InputLetterForm({
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const trimmedText = letterText.trim();
-    const textError = trimmedText.length === 0
-        ? "Letter text is required"
-        : trimmedText.length > MAX_LENGTH
+    const textError = trimmedText.length > MAX_LENGTH
             ? `The letter is longer than ${MAX_LENGTH} characters`
             : null;
     const fileValidation = selectedFile ? validateFile(selectedFile) : null;
@@ -169,7 +167,9 @@ export function InputLetterForm({
         ? "outline-[#1D3557] bg-[#DCE5EE]"
         : fileError
             ? "outline-[#C8372D] bg-[#FFFDF7]"
-            : "outline-[#0F1F38] bg-[#FFFDF7]";
+            : fileValidation?.ok
+                ? "outline-[#2F7D4F] bg-[#F1F8F3]"
+                : "outline-[#0F1F38] bg-[#FFFDF7]";
 
     return (
         <form
@@ -254,12 +254,32 @@ export function InputLetterForm({
                                 className="flex w-full flex-col items-center gap-2"
                                 onClick={(e) => e.stopPropagation()}
                             >
+                                {fileValidation?.ok && (
+                                    <span
+                                        aria-hidden="true"
+                                        className="flex h-8 w-8 items-center justify-center rounded-full bg-[#2F7D4F] text-white"
+                                    >
+                                        <svg
+                                            viewBox="0 0 8 8"
+                                            className="h-4 w-4"
+                                            fill="currentColor"
+                                            shapeRendering="crispEdges"
+                                        >
+                                            <path d="M6 1h2v1H6zM5 2h2v1H5zM4 3h2v1H4zM0 4h1v1H0zM3 4h2v1H3zM0 5h4v1H0zM1 6h3v1H1zM2 7h1v1H2z" />
+                                        </svg>
+                                    </span>
+                                )}
                                 <p className="w-full break-all text-sm font-medium text-[#0F1F38]">
                                     {selectedFile.name}
                                 </p>
                                 <p className="text-xs text-zinc-600">
                                     {(selectedFile.size / 1024).toFixed(0)} KB
                                 </p>
+                                {fileValidation?.ok && (
+                                    <p className="text-xs font-medium text-[#2F7D4F]">
+                                        File selected — ready to analyze
+                                    </p>
+                                )}
                                 <button
                                     type="button"
                                     onClick={handleRemoveFile}
