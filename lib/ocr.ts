@@ -250,43 +250,92 @@ export async function createOcrSession(signal?: AbortSignal): Promise<OcrSession
     };
 }
 
-export async function extractImageText(file: File, options: OcrOptions = {}): Promise<OcrResult> {
+export interface OcrPagesOptions {
+    onProgress?: (page: number, pageCount: number, progress: number) => void;
+    signal?: AbortSignal;
+}
+
+export interface OcrPagesResult {
+    text: string;
+    pages: string[];
+    words: OcrWord[];
+    confidence: number;
+    layouts: PageLayout[];
+}
+
+export async function extractImagePages(
+    files: File[],
+    options: OcrPagesOptions = {},
+): Promise<OcrPagesResult> {
     const { onProgress, signal } = options;
+    const multiple = files.length > 1;
+    const noun = multiple ? "these photos" : "this photo";
 
-    if (file.size > MAX_FILE_BYTES) {
-        throw new OcrError(
-            "FILE_TOO_LARGE",
-            `The photo is larger than ${MAX_FILE_BYTES / (1024 * 1024)} MB`,
-        );
+    if (files.length === 0) {
+        throw new OcrError("INVALID_IMAGE", "No photos selected");
     }
-
-    const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-    if (!detectImageType(header)) {
-        throw new OcrError("INVALID_IMAGE", "This file is not a valid JPEG or PNG photo");
-    }
-
-    signal?.throwIfAborted();
-    const canvas = await prepareImage(file);
-    signal?.throwIfAborted();
 
     let session: OcrSession | null = null;
+    const pages: string[] = [];
+    const words: OcrWord[] = [];
+    const layouts: PageLayout[] = [];
 
     try {
-        onProgress?.(0);
-        session = await createOcrSession(signal);
-        signal?.throwIfAborted();
+        for (let index = 0; index < files.length; index++) {
+            const file = files[index];
+            const pageNumber = index + 1;
+            signal?.throwIfAborted();
 
-        const result = await session.recognize(canvas, { onProgress });
-        const { text, confidence } = result;
-        signal?.throwIfAborted();
+            if (file.size > MAX_FILE_BYTES) {
+                throw new OcrError(
+                    "FILE_TOO_LARGE",
+                    multiple
+                        ? `Page ${pageNumber} is larger than ${MAX_FILE_BYTES / (1024 * 1024)} MB`
+                        : `The photo is larger than ${MAX_FILE_BYTES / (1024 * 1024)} MB`,
+                );
+            }
 
+            const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+            if (!detectImageType(header)) {
+                throw new OcrError(
+                    "INVALID_IMAGE",
+                    multiple
+                        ? `Page ${pageNumber} is not a valid JPEG or PNG photo`
+                        : "This file is not a valid JPEG or PNG photo",
+                );
+            }
+
+            signal?.throwIfAborted();
+            const canvas = await prepareImage(file);
+            try {
+                signal?.throwIfAborted();
+                onProgress?.(pageNumber, files.length, 0);
+                if (!session) session = await createOcrSession(signal);
+                signal?.throwIfAborted();
+
+                const result = await session.recognize(canvas, {
+                    onProgress: (progress) => onProgress?.(pageNumber, files.length, progress),
+                });
+                signal?.throwIfAborted();
+
+                pages.push(result.text);
+                words.push(...result.words);
+                layouts.push(result.layout);
+            } finally {
+                canvas.width = 0;
+                canvas.height = 0;
+            }
+        }
+
+        const text = pages.join("\n\n").trim();
+        const confidence = words.length > 0 ? meanWordConfidence(words) : 0;
         const qualityIssue = getOcrQualityIssue(text, confidence);
 
         if (qualityIssue === "NO_TEXT_FOUND") {
-            throw new OcrError("NO_TEXT_FOUND", `No text was found in this photo. ${PHOTO_TIPS}`);
+            throw new OcrError("NO_TEXT_FOUND", `No text was found in ${noun}. ${PHOTO_TIPS}`);
         }
         if (qualityIssue === "LOW_QUALITY") {
-            throw new OcrError("LOW_QUALITY", `We couldn't read this photo clearly. ${PHOTO_TIPS}`);
+            throw new OcrError("LOW_QUALITY", `We couldn't read ${noun} clearly. ${PHOTO_TIPS}`);
         }
         if (text.length > MAX_TEXT_LENGTH) {
             throw new OcrError(
@@ -295,7 +344,7 @@ export async function extractImageText(file: File, options: OcrOptions = {}): Pr
             );
         }
 
-        return result;
+        return { text, pages, words, confidence, layouts };
     } catch (error) {
         if (signal?.aborted) {
             throw signal.reason ?? error;
@@ -303,9 +352,19 @@ export async function extractImageText(file: File, options: OcrOptions = {}): Pr
         if (error instanceof OcrError) throw error;
         throw new OcrError(
             "OCR_FAILED",
-            "Could not read this photo. Please try again with a clearer photo.",
+            multiple
+                ? "Could not read these photos. Please try again with clearer photos."
+                : "Could not read this photo. Please try again with a clearer photo.",
         );
     } finally {
         await session?.terminate();
     }
+}
+
+export async function extractImageText(file: File, options: OcrOptions = {}): Promise<OcrResult> {
+    const { text, words, confidence, layouts } = await extractImagePages([file], {
+        signal: options.signal,
+        onProgress: (_page, _pageCount, progress) => options.onProgress?.(progress),
+    });
+    return { text, words, confidence, layout: layouts[0] };
 }

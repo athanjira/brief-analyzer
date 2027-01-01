@@ -3,6 +3,7 @@ import { buildPageLayout, type LayoutWord, type PageLayout } from "./layout";
 import {
     MAX_FILE_BYTES,
     MAX_IMAGE_DIMENSION,
+    MAX_PAGES,
     MAX_TEXT_LENGTH,
     MIN_PAGE_CHARS,
     MIN_PAGE_CONFIDENCE,
@@ -16,8 +17,6 @@ import {
 } from "./ocr";
 
 export { MAX_FILE_BYTES, MIN_PAGE_CHARS } from "./limits";
-
-const MAX_PAGES = 20;
 
 export type PdfErrorCode =
     | "INVALID_PDF"

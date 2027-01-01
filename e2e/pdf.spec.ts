@@ -56,6 +56,63 @@ test.describe("PDF path", () => {
         await expect(senderMarker.first().getByText("Sender", { exact: true })).toBeVisible();
     });
 
+    test("extracts all pages from a multi-page text PDF", async ({ page }) => {
+        const api = await setupMockExtract(page);
+
+        await gotoApp(page);
+        await page.locator("#letter-file").setInputFiles("test-data/multipage_text.pdf");
+        await expect(page.getByText("File selected — ready to analyze")).toBeVisible();
+
+        await page.getByRole("button", { name: "Analyze Letter" }).click();
+
+        await expect.poll(() => api.requests.length).toBe(1);
+        const letterText = (api.requests[0].letterText ?? "").replace(/\s+/g, " ");
+        expect(letterText).toContain("Seite 1 von 3");
+        expect(letterText).toContain("Seite 2 von 3");
+        expect(letterText).toContain("Seite 3 von 3");
+        expect(letterText).toContain("Heizung und Warmwasser");
+        expect(letterText).toContain("Zahlung und Einwände");
+
+        await expect(page.getByText(RESULT_STATUS, { exact: true })).toBeVisible();
+        await expect(page.getByRole("status")).toHaveCount(0);
+        for (const pageNumber of [1, 2, 3]) {
+            await expect(
+                page.getByRole("img", {
+                    name: `Original PDF: multipage_text.pdf page ${pageNumber}`,
+                }),
+            ).toBeVisible();
+        }
+    });
+
+    test("OCRs all pages of a multi-page scanned PDF", async ({ page }) => {
+        test.setTimeout(180_000);
+        const api = await setupMockExtract(page);
+
+        await gotoApp(page);
+        await page.locator("#letter-file").setInputFiles("test-data/multipage_scan.pdf");
+        await expect(page.getByText("File selected — ready to analyze")).toBeVisible();
+
+        await page.getByRole("button", { name: "Analyze Letter" }).click();
+        await expect(page.getByRole("status")).toContainText("Reading your letter...");
+
+        await expect.poll(() => api.requests.length, { timeout: 150_000 }).toBe(1);
+        const letterText = api.requests[0].letterText ?? "";
+        expect(letterText.replace(/\s+/g, "").length).toBeGreaterThan(1000);
+        expect(letterText).toContain("Seite 1 von 3");
+        expect(letterText).toContain("Heizung und Warmwasser");
+        expect(letterText).toContain("Seite 3 von 3");
+
+        await expect(page.getByText(RESULT_STATUS, { exact: true })).toBeVisible();
+        await expect(page.getByRole("status")).toHaveCount(0);
+        for (const pageNumber of [1, 2, 3]) {
+            await expect(
+                page.getByRole("img", {
+                    name: `Original PDF: multipage_scan.pdf page ${pageNumber}`,
+                }),
+            ).toBeVisible();
+        }
+    });
+
     test("OCRs a scanned PDF locally, sends the extracted text and renders the result", async ({
         page,
     }) => {

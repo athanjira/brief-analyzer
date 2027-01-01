@@ -15,7 +15,7 @@ import { LetterHighlighter } from "./letter-highlighter";
 interface LetterResultProps {
     result: LetterResult;
     originalLetterText: string;
-    originalFile?: File | null;
+    originalFiles?: File[];
     originalFileType?: "pdf" | "image";
     sourceLayout?: PageLayout[] | null;
     onStartAgain: () => void;
@@ -228,7 +228,7 @@ function MarkerOverlay({
 export function LetterResultComponent({
     result,
     originalLetterText,
-    originalFile = null,
+    originalFiles = [],
     originalFileType,
     sourceLayout = null,
     onStartAgain,
@@ -239,18 +239,25 @@ export function LetterResultComponent({
     const [focus, setFocus] = useState<Selection | null>(null);
     const [pinned, setPinned] = useState<Selection | null>(null);
     const [pdfPageUrls, setPdfPageUrls] = useState<string[]>([]);
-    const originalFileUrl = useMemo(() => {
-        if (typeof window === "undefined" || !originalFile) return null;
-        return URL.createObjectURL(originalFile);
-    }, [originalFile]);
+    const originalFile = originalFiles[0] ?? null;
+    const originalFileUrls = useMemo(() => {
+        if (
+            typeof window === "undefined" ||
+            originalFileType !== "image" ||
+            originalFiles.length === 0
+        ) {
+            return [];
+        }
+        return originalFiles.map((file) => URL.createObjectURL(file));
+    }, [originalFiles, originalFileType]);
     const letterBoxRef = useRef<HTMLDivElement>(null);
     const fileViewerRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         return () => {
-            if (originalFileUrl) URL.revokeObjectURL(originalFileUrl);
+            originalFileUrls.forEach((url) => URL.revokeObjectURL(url));
         };
-    }, [originalFileUrl]);
+    }, [originalFileUrls]);
 
     useEffect(() => {
         if (!originalFile || originalFileType !== "pdf") return;
@@ -403,7 +410,9 @@ export function LetterResultComponent({
                                 <span className="h-2.5 w-2.5 bg-[#C8372D]" />
                             </span>
                         )}
-                        {hasSource && <span className="h-2.5 w-2.5 bg-[#E8B85C]" aria-hidden="true" />}
+                        {hasSource && !reviewNote && !isUnverified && (
+                            <span className="h-2.5 w-2.5 bg-[#E8B85C]" aria-hidden="true" />
+                        )}
                     </span>
                 </div>
 
@@ -535,32 +544,50 @@ export function LetterResultComponent({
             {/* Original Letter Viewer */}
             <section className="flex flex-col gap-2">
                 <h3 className="font-heading text-sm font-normal uppercase tracking-wide text-[#0F1F38]">Original Letter</h3>
-                {originalFileUrl && originalFile && sourceLayout && sourceLayout.length > 0 ? (
+                {originalFile && sourceLayout && sourceLayout.length > 0 ? (
                     <div className="flex flex-col gap-2">
-                        <p className="truncate text-xs text-zinc-600">{originalFile.name}</p>
+                        <p className="break-all text-xs text-zinc-600">
+                            {originalFiles.map((file) => file.name).join(", ")}
+                        </p>
                         {originalFileType === "image" ? (
-                            <div ref={fileViewerRef} className="max-h-96 overflow-y-auto">
-                                <div className="relative w-full border-2 border-[#0F1F38] bg-[#FFFDF7]">
-                                    {/* Blob preview of the user's local file. */}
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img
-                                        src={originalFileUrl}
-                                        alt={`Original photo: ${originalFile.name}`}
-                                        className="block h-auto w-full"
-                                    />
-                                    <MarkerOverlay
-                                        pageIndex={0}
-                                        markersByField={markersByField}
-                                        activeField={activeField}
-                                        onHover={(field) =>
-                                            setHover(field ? { field, via: "highlight" } : null)
-                                        }
-                                        onFocus={(field) =>
-                                            setFocus(field ? { field, via: "highlight" } : null)
-                                        }
-                                        onClick={handleHighlightClick}
-                                    />
-                                </div>
+                            <div
+                                ref={fileViewerRef}
+                                className="flex max-h-96 flex-col gap-4 overflow-y-auto"
+                            >
+                                {originalFiles.map((file, index) => (
+                                    <div
+                                        key={`${file.name}-${index}`}
+                                        className="relative w-full border-2 border-[#0F1F38] bg-[#FFFDF7]"
+                                    >
+                                        {/* Blob preview of the user's local file. */}
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                            src={originalFileUrls[index]}
+                                            alt={
+                                                originalFiles.length > 1
+                                                    ? `Original photo ${index + 1}: ${file.name}`
+                                                    : `Original photo: ${file.name}`
+                                            }
+                                            className="block h-auto w-full"
+                                        />
+                                        <MarkerOverlay
+                                            pageIndex={index}
+                                            markersByField={markersByField}
+                                            activeField={activeField}
+                                            onHover={(field) =>
+                                                setHover(
+                                                    field ? { field, via: "highlight" } : null,
+                                                )
+                                            }
+                                            onFocus={(field) =>
+                                                setFocus(
+                                                    field ? { field, via: "highlight" } : null,
+                                                )
+                                            }
+                                            onClick={handleHighlightClick}
+                                        />
+                                    </div>
+                                ))}
                             </div>
                         ) : (
                             <div

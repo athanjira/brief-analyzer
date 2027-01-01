@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import PixelEnvelope from "@/components/pixel-envelope";
 import PixelLoader from "@/components/pixel-loader";
 import { InputLetterForm } from "@/components/input-letter-form";
@@ -8,7 +8,7 @@ import { LetterResultComponent } from "@/components/letter-result";
 import { ErrorDisplay } from "@/components/error-display";
 import type { PageLayout } from "@/lib/layout";
 import { PdfError, extractPdfText } from "@/lib/pdf";
-import { OcrError, extractImageText, type OcrWord } from "@/lib/ocr";
+import { OcrError, extractImagePages, type OcrWord } from "@/lib/ocr";
 import { isInputErrorCode } from "@/lib/input-errors";
 import { applyOcrReview } from "@/lib/ocr-review";
 import type { LetterResult, Letter } from "@/lib/schema";
@@ -22,7 +22,7 @@ type RequestState =
 type LastInput =
     | { source: "text"; text: string }
     | { source: "pdf"; file: File }
-    | { source: "image"; file: File };
+    | { source: "image"; files: File[] };
 
 export default function Home() {
     const [requestState, setRequestState] = useState<RequestState>({ status: "ready" });
@@ -143,27 +143,34 @@ export default function Home() {
         }
     };
 
-    const handleSubmitImage = async (file: File) => {
-        setLastInput({ source: "image", file });
+    const handleSubmitImage = async (files: File[]) => {
+        setLastInput({ source: "image", files });
         setSourceLayout(null);
         const controller = new AbortController();
         abortRef.current = controller;
-        setRequestState({ status: "processing", message: "Reading photo…" });
+        const multiple = files.length > 1;
+        setRequestState({
+            status: "processing",
+            message: multiple ? "Reading photos…" : "Reading photo…",
+        });
 
         try {
-            const { text, words, layout } = await extractImageText(file, {
+            const { text, words, layouts } = await extractImagePages(files, {
                 signal: controller.signal,
-                onProgress: (progress) => {
+                onProgress: (page, pageCount, progress) => {
                     if (controller.signal.aborted) return;
                     setRequestState({
                         status: "processing",
-                        message: `Reading photo… ${Math.round(progress * 100)}%`,
+                        message:
+                            pageCount > 1
+                                ? `Reading photo ${page} of ${pageCount}… ${Math.round(progress * 100)}%`
+                                : `Reading photo… ${Math.round(progress * 100)}%`,
                     });
                 },
             });
             if (controller.signal.aborted) return;
             setLetterText(text);
-            setSourceLayout([layout]);
+            setSourceLayout(layouts);
             await runExtraction(text, controller, words);
         } catch (error) {
             if (
@@ -229,8 +236,10 @@ export default function Home() {
 
     const isInputError =
         requestState.status === "error" && isInputErrorCode(requestState.code || "API_ERROR");
-    const originalFile =
-        lastInput && lastInput.source !== "text" ? lastInput.file : null;
+    const originalFiles = useMemo(() => {
+        if (!lastInput || lastInput.source === "text") return [];
+        return lastInput.source === "pdf" ? [lastInput.file] : lastInput.files;
+    }, [lastInput]);
     const originalFileType =
         lastInput && lastInput.source !== "text" ? lastInput.source : undefined;
 
@@ -288,7 +297,7 @@ export default function Home() {
                                     return;
                                 }
                                 if (lastInput?.source === "pdf") handleSubmitPdf(lastInput.file);
-                                else if (lastInput?.source === "image") handleSubmitImage(lastInput.file);
+                                else if (lastInput?.source === "image") handleSubmitImage(lastInput.files);
                                 else if (lastInput?.source === "text") handleSubmitLetter(lastInput.text);
                             }}
                             retryLabel={isInputError ? "Try another file" : "Try Again"}
@@ -315,7 +324,7 @@ export default function Home() {
                         <InputLetterForm
                             onSubmitText={handleSubmitLetter}
                             onSubmitPdf={handleSubmitPdf}
-                            onSubmitImage={handleSubmitImage}
+                            onSubmitImages={handleSubmitImage}
                             isLoading={false}
                             initialValue={letterText}
                         />
@@ -326,7 +335,7 @@ export default function Home() {
                         <LetterResultComponent
                             result={requestState.result}
                             originalLetterText={letterText}
-                            originalFile={originalFile}
+                            originalFiles={originalFiles}
                             originalFileType={originalFileType}
                             sourceLayout={sourceLayout}
                             onStartAgain={handleStartAgain}
