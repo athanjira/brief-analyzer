@@ -117,7 +117,7 @@ e2e/                             Playwright end-to-end tests and API mocking hel
 playwright.config.ts             Playwright configuration
 test-data/                       Sample letter PDFs and photos
 docs/preview.png                 README preview image
-.github/workflows/ci.yml         CI workflow (lint, typecheck, test, e2e, build)
+.github/workflows/ci.yml         CI workflow (lint, typecheck, test, build, e2e)
 ```
 
 ## Testing & CI

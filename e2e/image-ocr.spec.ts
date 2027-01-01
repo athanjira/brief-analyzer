@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mockLetterResult } from "../lib/mock-result";
-import { fulfillJson, gotoApp, RESULT_STATUS, setupMockExtract } from "./helpers";
+import { errorAlert, fulfillJson, gotoApp, RESULT_STATUS, setupMockExtract } from "./helpers";
 
 test.describe("image OCR path", () => {
     test.setTimeout(120_000);
@@ -59,6 +59,46 @@ test.describe("image OCR path", () => {
         await expect(
             page.getByRole("img", { name: "Original photo: bibliothek.jpg" }),
         ).toHaveAttribute("src", /^blob:/);
+    });
+
+    test("rejects a low-quality photo and asks for a clearer one", async ({ page }) => {
+        const api = await setupMockExtract(page);
+        await gotoApp(page);
+
+        const base64 = await page.evaluate(() => {
+            const canvas = document.createElement("canvas");
+            canvas.width = 420;
+            canvas.height = 180;
+            const context = canvas.getContext("2d");
+            if (!context) throw new Error("Canvas unavailable");
+            context.fillStyle = "#ffffff";
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.fillStyle = "#000000";
+            context.font = "bold 64px sans-serif";
+            context.textBaseline = "middle";
+            context.fillText("Hallo", 120, 90);
+            return canvas.toDataURL("image/png").split(",")[1];
+        });
+
+        await page.locator("#letter-file").setInputFiles({
+            name: "kurz.png",
+            mimeType: "image/png",
+            buffer: Buffer.from(base64, "base64"),
+        });
+        await expect(page.getByText("File selected — ready to analyze")).toBeVisible();
+
+        await page.getByRole("button", { name: "Analyze Letter" }).click();
+        await expect(page.getByRole("status")).toContainText(
+            /Reading page 1 of 1…|Scanning page 1 of 1… \d+%/,
+        );
+
+        const alert = errorAlert(page);
+        await expect(alert).toContainText("Couldn't Read Photo");
+        await expect(alert).toContainText("We couldn't read this photo clearly.");
+        await expect(alert).toContainText("Try again with good lighting");
+        await expect(page.getByRole("status")).toHaveCount(0);
+        expect(api.requests).toHaveLength(0);
+        await expect(page.getByRole("button", { name: "Try another file" })).toBeVisible();
     });
 
     test("reads multiple photo files as pages and maps markers to the right page", async ({

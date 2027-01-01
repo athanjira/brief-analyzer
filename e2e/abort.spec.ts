@@ -40,12 +40,12 @@ test("stopping an in-flight extraction cancels it without showing an error", asy
 
     await expect(page.getByRole("status")).toHaveCount(0);
     await expect(page.locator("#letter-textarea")).toHaveValue(letterText);
-    await page.waitForTimeout(300);
-    await expect(errorAlert(page)).toHaveCount(0);
-    await expect(page.getByText(RESULT_STATUS, { exact: true })).toHaveCount(0);
 
     await expect.poll(() => failedApiRequests).toHaveLength(1);
     expect(failedApiRequests[0].errorText).toMatch(/abort/i);
+
+    await expect(errorAlert(page)).toHaveCount(0);
+    await expect(page.getByText(RESULT_STATUS, { exact: true })).toHaveCount(0);
 
     release();
 });
