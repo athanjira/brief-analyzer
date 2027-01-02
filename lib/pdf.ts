@@ -6,16 +6,27 @@ import {
     MAX_PAGES,
     MAX_TEXT_LENGTH,
     MIN_PAGE_CHARS,
+    MIN_PAGE_CONFIDENCE,
 } from "./limits";
-import {
-    createOcrSession,
-    getOcrQualityIssue,
-    OcrError,
-    type OcrSession,
-    type OcrWord,
-} from "./ocr";
+import { createOcrSession, OcrError, type OcrSession, type OcrWord } from "./ocr";
 
 export { MAX_FILE_BYTES, MIN_PAGE_CHARS } from "./limits";
+
+export function getPdfOcrPageError(
+    pageNumber: number,
+    text: string,
+    confidence: number,
+): OcrError | null {
+    const pageHasText = text.replace(/\s+/g, "").length > 0;
+    if (!pageHasText) return null;
+    if (confidence < MIN_PAGE_CONFIDENCE) {
+        return new OcrError(
+            "LOW_QUALITY",
+            `We couldn't read page ${pageNumber} of this PDF clearly. Try uploading a clearer scan or a PDF with selectable text.`,
+        );
+    }
+    return null;
+}
 
 export type PdfErrorCode =
     | "INVALID_PDF"
@@ -256,19 +267,12 @@ export async function extractPdfText(
                         );
                     }
 
-                    const qualityIssue = getOcrQualityIssue(result.text, result.confidence);
-                    if (qualityIssue === "NO_TEXT_FOUND") {
-                        throw new OcrError(
-                            "NO_TEXT_FOUND",
-                            `No text was found on page ${pageNumber} of this PDF.`,
-                        );
-                    }
-                    if (qualityIssue === "LOW_QUALITY") {
-                        throw new OcrError(
-                            "LOW_QUALITY",
-                            `We couldn't read page ${pageNumber} of this PDF clearly. Try uploading a clearer scan or a PDF with selectable text.`,
-                        );
-                    }
+                    const pageError = getPdfOcrPageError(
+                        pageNumber,
+                        result.text,
+                        result.confidence,
+                    );
+                    if (pageError) throw pageError;
 
                     pages.push(result.text);
                     layouts.push(result.layout);

@@ -1,7 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MIN_PAGE_CHARS, PdfError, buildPageText, extractPdfText } from "./pdf";
+import { OcrError } from "./ocr";
+import {
+    MIN_PAGE_CHARS,
+    PdfError,
+    buildPageText,
+    extractPdfText,
+    getPdfOcrPageError,
+} from "./pdf";
 
 function fixture(name: string): File {
     const bytes = readFileSync(join(__dirname, "..", "test-data", name));
@@ -27,6 +34,32 @@ describe("buildPageText", () => {
         ]);
 
         expect(text).toBe("Hallo Welt");
+    });
+});
+
+describe("getPdfOcrPageError", () => {
+    it("rejects a blurry OCR page and names the page number", () => {
+        const error = getPdfOcrPageError(2, "Some scanned text on page two", 40);
+
+        expect(error).toBeInstanceOf(OcrError);
+        expect(error?.code).toBe("LOW_QUALITY");
+        expect(error?.message).toContain("page 2");
+    });
+
+    it("accepts a crisp short page such as a sign-off", () => {
+        const error = getPdfOcrPageError(
+            3,
+            "Mit freundlichen Grüßen, Anna Müller",
+            95,
+        );
+
+        expect(error).toBeNull();
+    });
+
+    it("accepts a blank back page", () => {
+        const error = getPdfOcrPageError(4, "  \n", 0);
+
+        expect(error).toBeNull();
     });
 });
 
